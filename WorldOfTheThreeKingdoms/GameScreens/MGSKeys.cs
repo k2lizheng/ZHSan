@@ -191,7 +191,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.currentKey = Keys.F5;
                     if (!this.editMode)
                     {
-                        this.DateGo(-999);
+                        this.DateGo(DateRunnerPlugin.DateRunner.MaxTurnsPerRun);
                     }
                 }
                 else if (InputManager.KeyBoardState.IsKeyDown(Keys.Q))

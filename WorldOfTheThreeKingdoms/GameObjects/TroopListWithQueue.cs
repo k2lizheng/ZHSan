@@ -217,57 +217,48 @@ namespace GameObjects
         {
             if (troop.mingling == "Attack" || troop.mingling == "Stratagem")
             {
-                if(troop.CurrentStratagem != null) { troop.mingling = "Stratagem"; }
-                if (troop.TargetTroop != null)
+                if (troop.CurrentStratagem != null)
                 {
-                    if (troop.BaseAttackEveryAround||troop.AttackEveryAround) {//修复雷霆战法攻击方式
-                      foreach(Troop troop2 in troop.GetAllOtherTroopsInView())
-                        {
-                        if ((!troop.AttackedTroopList.HasGameObject(troop2))&&troop.mingling == "Attack" && troop.CanAttack(troop2) && (!troop.TroopNoAccidentalInjury || !troop.IsFriendly(troop2.BelongedFaction)))
-                        {
-                          troop.AttackTroop(troop2);
-                        }
-                      }
-                    }                 
-                    if (!((troop.mingling == "Attack" && troop.CanAttack(troop.TargetTroop)) ||
-                    (troop.CurrentStratagem != null && troop.CanStratagem(troop.TargetTroop))))
-                    {
-                        troop.RealDestination = troop.TargetTroop.Position;
-                    } else
-                    {
-                        troop.RealDestination = troop.Position;
-                    }
-                }
-                else if (troop.TargetArchitecture != null && troop.mingling == "Attack" && !troop.CanAttack(troop.TargetArchitecture))
-                {
-                    troop.RealDestination = troop.TargetArchitecture.Position;
+                    troop.mingling = "Stratagem";
                 }
 
-                else if(troop.TargetArchitecture != null && troop.TargetArchitecture.Endurance <= 0)
-                { 
-                    troop.RealDestination = troop.TargetArchitecture.Position;
+                Troop targetTroop = troop.TargetTroop;
+                if (targetTroop != null && troop.mingling == "Attack" && (troop.BaseAttackEveryAround || troop.AttackEveryAround))
+                {
+                    AttackNearbyTroops(troop, requireAttackOrder: true);
+                    // The attack may destroy the original target and trigger retargeting.
+                    targetTroop = troop.TargetTroop;
                 }
-                else troop.RealDestination = troop.Position;
-            }
-            else if (troop.TargetTroop != null && troop.Will.ToString() == "行军" && troop.mingling!= "Move" )//&& 
-                //((troop.CurrentStratagem==null && troop.CanAttack(troop.TargetTroop))
-                //|| (troop.CurrentStratagem != null && troop.CanStratagem(troop.TargetTroop))))//ai//取消见面能打就站桩
-            {
-                if (troop.BaseAttackEveryAround || troop.AttackEveryAround)
-                {//修复雷霆战法攻击方式
-                    foreach (Troop troop2 in troop.GetAllOtherTroopsInView())
-                    {
-                        if ((!troop.AttackedTroopList.HasGameObject(troop2)) && troop.CanAttack(troop2) && (!troop.TroopNoAccidentalInjury || !troop.IsFriendly(troop2.BelongedFaction)))
-                        {
-                            troop.AttackTroop(troop2);
-                        }
-                    }
+
+                if (targetTroop != null)
+                {
+                    bool canAct = (troop.mingling == "Attack" && troop.CanAttack(targetTroop)) ||
+                        (troop.CurrentStratagem != null && troop.CanStratagem(targetTroop));
+                    troop.RealDestination = canAct ? troop.Position : targetTroop.Position;
+                    return;
                 }
-                //troop.RealDestination = troop.Position;
+
+                Architecture targetArchitecture = troop.TargetArchitecture;
+                bool canApproach = targetArchitecture != null &&
+                    ((troop.mingling == "Attack" && !troop.CanAttack(targetArchitecture)) || targetArchitecture.Endurance <= 0);
+                troop.RealDestination = canApproach ? targetArchitecture.Position : troop.Position;
             }
-            else if (troop.TargetArchitecture != null)
+            else if (troop.TargetTroop != null && troop.Will == TroopWill.行军 && troop.mingling != "Move" &&
+                (troop.BaseAttackEveryAround || troop.AttackEveryAround))
             {
-                //troop.RealDestination = troop.TargetArchitecture.Position;
+                AttackNearbyTroops(troop);
+            }
+        }
+
+        private static void AttackNearbyTroops(Troop troop, bool requireAttackOrder = false)
+        {
+            foreach (Troop target in troop.GetAllOtherTroopsInView())
+            {
+                if (!troop.AttackedTroopList.HasGameObject(target) && (!requireAttackOrder || troop.mingling == "Attack") && troop.CanAttack(target) &&
+                    (!troop.TroopNoAccidentalInjury || !troop.IsFriendly(target.BelongedFaction)))
+                {
+                    troop.AttackTroop(target);
+                }
             }
         }
 

@@ -39,7 +39,6 @@ namespace DateRunnerPlugin
         internal Rectangle FirstDigitUpperArrowPosition;
         internal PlatformTexture LowerArrowSelectedTexture;
         internal PlatformTexture LowerArrowTexture;
-        private const int MaxDay = 0x63;
         internal PlatformTexture PauseSelectedTexture;
         internal PlatformTexture PauseTexture;
         private PlatformTexture PlayDisplayTexture;
@@ -62,9 +61,7 @@ namespace DateRunnerPlugin
         internal bool Updated = false;
         internal PlatformTexture UpperArrowSelectedTexture;
         internal PlatformTexture UpperArrowTexture;
-        internal bool yizhiyunxing = false;
-
-        private const int MAX_DAY = 99;
+        internal const int MaxTurnsPerRun = 999;
 
         ButtonTexture btChangeDays = null;
 
@@ -76,7 +73,7 @@ namespace DateRunnerPlugin
             {
                 GameDelegates.VoidFunction function = null;
 
-                Session.MainGame.mainGameScreen.Plugins.NumberInputerPlugin.SetMax(MAX_DAY);
+                Session.MainGame.mainGameScreen.Plugins.NumberInputerPlugin.SetMax(MaxTurnsPerRun);
                 Session.MainGame.mainGameScreen.Plugins.NumberInputerPlugin.SetMapPosition(ShowPosition.Center);
                 Session.MainGame.mainGameScreen.Plugins.NumberInputerPlugin.SetDepthOffset(-0.01f);
                 if (function == null)
@@ -116,10 +113,6 @@ namespace DateRunnerPlugin
         {
             if (this.Date.EndRunning() && !Session.GlobalVariables.EnableResposiveThreading)
             {
-                if (this.yizhiyunxing)
-                {
-                    this.DaysLeft = MAX_DAY;
-                }
                 this.Date.Go();
                 if (this.DaysLeft == 0)
                 {
@@ -166,40 +159,16 @@ namespace DateRunnerPlugin
             sourceRectangle = null;
             */
 
-            var first = ((this.DaysToGo / 10) % 10).ToString();
-            var pos = new Vector2(this.DaysToGoFirstDigitTextDisplayPosition.X, this.DaysToGoFirstDigitTextDisplayPosition.Y);
-
-            var scale = 1f; //DaysToGoTextBuilder.Scale
-
-            //CacheManager.DrawString(Session.Current.Font, first, pos, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.0999f);
-            
-            //CacheManager.Draw(this.DaysToGoFirstDigitTextTexture, this.DaysToGoFirstDigitTextDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.0999f);
-
-            sourceRectangle = null;
-
-            int num = this.DaysToGo % 10;
-            //num.ToString()
-            pos = new Vector2(this.DaysToGoSecondDigitTextDisplayPosition.X, this.DaysToGoSecondDigitTextDisplayPosition.Y);
-
-            scale = 1f; //DaysToGoTextBuilder.Scale
-
-            //CacheManager.DrawString(Session.Current.Font, num.ToString(), pos, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.0999f);
-            //CacheManager.Draw(this.DaysToGoSecondDigitTextTexture, this.DaysToGoSecondDigitTextDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.0999f);
-
-            sourceRectangle = null;
             CacheManager.Draw(this.PlayDisplayTexture, this.PlayDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.099f);
-            sourceRectangle = null;
             CacheManager.Draw(this.StopDisplayTexture, this.StopDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.099f);
 
-            var left = this.DaysLeftString();
-            pos = new Vector2(this.DaysLeftTextDisplayPosition.X, this.DaysLeftTextDisplayPosition.Y);
+            string daysLeft = this.DaysLeftString();
+            var position = new Vector2(this.DaysLeftTextDisplayPosition.X, this.DaysLeftTextDisplayPosition.Y);
+            var font = Session.Current.Font;
+            var bounds = CacheManager.DrawStringReturnBounds(font, daysLeft, position, Color.White, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0.0999f);
 
-            scale = 1f; //DaysLeftTextBuilder.Scale
-
-            CacheManager.DrawString(Session.Current.Font, left, pos, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.0999f);
-            //CacheManager.Draw(this.DaysLeftTextTexture, this.DaysLeftTextDisplayPosition, null, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.0999f);
-            
-            CacheManager.DrawString(Session.Current.Font, first + num.ToString(), pos + new Vector2(28, 0), Color.Yellow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.08f);
+            var daysToGoPosition = new Vector2(Math.Max(position.X + 28f, bounds[0].X2 + 4f), position.Y);
+            CacheManager.DrawString(font, this.DaysToGo.ToString("D2"), daysToGoPosition, Color.Yellow, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0.08f);
 
             btChangeDays.Draw();
         }
@@ -276,8 +245,6 @@ namespace DateRunnerPlugin
             }
             else if (((this.DaysLeft > 1) && this.playing) && (this.daysLeftBackUp == 0)) //这里是暂停
             {
-                this.yizhiyunxing = false;
-
                 this.daysLeftBackUp = this.DaysLeft - 1;
                 this.DaysLeft = 1;
                 this.PlayDisplayTexture = this.PlaySelectedTexture;
@@ -299,17 +266,9 @@ namespace DateRunnerPlugin
 
         internal void RunDays(int Days)
         {
-            if (Days == -999)
-            {
-                this.yizhiyunxing = true;
-            }
             this.playing = true;
-            this.DaysLeft += Days + this.daysLeftBackUp;
+            this.DaysLeft = (int)Math.Min(MaxTurnsPerRun, this.DaysLeft + (long)Days + this.daysLeftBackUp);
             this.daysLeftBackUp = 0;
-            if (this.DaysLeft > MAX_DAY || this.yizhiyunxing)
-            {
-                this.DaysLeft = MAX_DAY;
-            }
             this.Updated = false;
             if (this.PlayDisplayTexture == this.PlayTexture)
             {
@@ -332,8 +291,6 @@ namespace DateRunnerPlugin
                 }
                 else if (StaticMethods.PointInRectangle(position, this.StopDisplayPosition))
                 {
-                    this.yizhiyunxing = false;
-
                     this.Stop();
                 }
                 //else if (StaticMethods.PointInRectangle(position, this.FirstDigitUpperArrowDisplayPosition))
