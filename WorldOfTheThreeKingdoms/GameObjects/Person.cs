@@ -4781,22 +4781,7 @@ namespace GameObjects
             {
                 if (GameObject.Random((this.StudyingTitle.Level * 2) + 8) + this.StudyingTitle.Kind.SuccessRate >= (this.StudyingTitle.Level * 2 - Session.Parameters.LearnTitleSuccessRate))
                 {
-                    this.PurifyTitles(false);
-
-                    foreach (Title t in this.RealTitles)
-                    {
-                        if (t.Kind.ID == this.StudyingTitle.Kind.ID)
-                        {
-                            t.Influences.PurifyInfluence(this, GameObjects.Influences.Applier.Title, t.ID, false);
-                            this.RealTitles.Remove(t);
-                            break;
-                        }
-
-                    }
-                    this.RealTitles.Add(this.StudyingTitle);
-                    this.StudyingTitle.Influences.ApplyInfluence(this, GameObjects.Influences.Applier.Title, this.StudyingTitle.ID, false);
-
-                    Session.Current.Scenario.YearTable.addObtainedTitleEntry(Session.Current.Scenario.Date, this, this.StudyingTitle);
+                    this.LearnTitle(this.StudyingTitle);
 
                     ExtensionInterface.call("StudyTitleSuccess", new Object[] { Session.Current.Scenario, this, this.StudyingTitle });
                     if (this.OnStudyTitleFinished != null && this.ManualStudy)
@@ -5508,9 +5493,15 @@ namespace GameObjects
         public void LeaveFaction()
         {
             Faction oldFaction = this.BelongedFaction;
-            if (GameObject.Chance(20) && this.LocationArchitecture != null && this.Status == PersonStatus.Normal && this.BelongedFaction != null && this.BelongedFaction.Leader != this && !this.IsCaptive)
+            if (GameObject.Chance(20) && this.LocationArchitecture != null && this.Status == PersonStatus.Normal && oldFaction != null && oldFaction.Leader != this && !this.IsCaptive)
             {
-                if ((this.Loyalty < 50) && GameObject.Chance(100 - this.Loyalty * 2) && (GameObject.Random(this.Loyalty * (1 + (int)this.PersonalLoyalty)) <= GameObject.Random(5)))
+                if (this.InjureRate < 1 && !Session.Current.Scenario.IsPlayer(oldFaction))
+                {
+                    return;
+                }
+
+                int loyalty = this.Loyalty;
+                if (loyalty < 50 && GameObject.Chance(100 - loyalty * 2) && GameObject.Random(loyalty * (1 + (int)this.PersonalLoyalty)) <= GameObject.Random(5))
                 {
                     this.LeaveToNoFaction();
                     ArchitectureList allArch = Session.Current.Scenario.Architectures;

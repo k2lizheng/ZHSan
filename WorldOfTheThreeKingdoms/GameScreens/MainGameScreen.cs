@@ -13,6 +13,7 @@ using Platforms;
 using PluginInterface;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -29,6 +30,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 {
     public partial class MainGameScreen : Screen
     {
+        private const int MaxTroopStepsPerUpdate = 32;
+        private static readonly long TroopUpdateBudgetTicks = Stopwatch.Frequency / 250; // 4 ms
+
         private string bianduiLiebiaoBiaoji;
         private ArchitectureLayer architectureLayer;
         private Keys currentKey;
@@ -1478,21 +1482,40 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         }
         private bool MoveTheTroops(GameTime gameTime)
         {
-            if (!Session.Current.Scenario.Threading)
+            var scenario = Session.Current.Scenario;
+            if (scenario.Threading)
             {
-                if (!Session.Current.Scenario.Animating || Setting.Current.GlobalVariables.FastBattleSpeed < 2)
+                return true;
+            }
+
+            var troops = scenario.Troops;
+            int animationStartVersion = Troop.AnimationStartVersion;
+            bool animating = troops.HasAnimatingTroop;
+            int battleSpeed = Setting.Current.GlobalVariables.FastBattleSpeed;
+            if (animating && battleSpeed >= 2)
+            {
+                if (gameTime.ElapsedGameTime.TotalMilliseconds > Session.GlobalVariables.MaxTimeOfAnimationFrame - (10 - battleSpeed) * 2.5f)
                 {
-                    Session.Current.Scenario.Troops.CurrentQueueTroopMove();
-                    if (Session.Current.Scenario.Troops.TotallyEmpty)
-                    {
-                        return false;
-                    }
+                    troops.StepAnimationIndex(1);
                 }
-                //else if (gameTime.ElapsedRealTime.TotalMilliseconds > Session.GlobalVariables.MaxTimeOfAnimationFrame)
-                else if (gameTime.ElapsedGameTime.TotalMilliseconds > Session.GlobalVariables.MaxTimeOfAnimationFrame-(10- Setting.Current.GlobalVariables.FastBattleSpeed)*2.5f)
-                //else if (gameTime.ElapsedGameTime.TotalMilliseconds > Session.GlobalVariables.MaxTimeOfAnimationFrame)
+                return true;
+            }
+
+            int maxSteps = animating ? 1 : MaxTroopStepsPerUpdate;
+            long deadline = Stopwatch.GetTimestamp() + TroopUpdateBudgetTicks;
+            for (int step = 0; step < maxSteps; step++)
+            {
+                troops.CurrentQueueTroopMove();
+                if (troops.TotallyEmpty)
                 {
-                    Session.Current.Scenario.Troops.StepAnimationIndex(1);
+                    return false;
+                }
+
+                // Yield as soon as a step starts an animation or opens a dialog.
+                if (Troop.AnimationStartVersion != animationStartVersion ||
+                    this.PeekUndoneWork().Kind != UndoneWorkKind.None || Stopwatch.GetTimestamp() >= deadline)
+                {
+                    break;
                 }
             }
             return true;

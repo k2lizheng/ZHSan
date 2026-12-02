@@ -25,6 +25,11 @@ namespace GameObjects
     [DataContract]
     public class Troop : GameObject
     {
+        // Includes animations started on targets outside the current movement queue.
+        private static int animationStartVersion;
+
+        internal static int AnimationStartVersion => Volatile.Read(ref animationStartVersion);
+
         public void Init()
         {
             weizhixulie = new int[] { 0, 1, -1, 2, -2, 3, -3, 4 };
@@ -11709,7 +11714,12 @@ namespace GameObjects
             }
             set
             {
+                bool started = value != TroopAction.Stop && this.action == TroopAction.Stop;
                 this.action = value;
+                if (started)
+                {
+                    Interlocked.Increment(ref animationStartVersion);
+                }
                 switch (this.action)
                 {
                     case TroopAction.Attack:
@@ -13329,7 +13339,12 @@ namespace GameObjects
             }
             set
             {
+                bool started = value != TroopPreAction.无 && this.preAction == TroopPreAction.无;
                 this.preAction = value;
+                if (started)
+                {
+                    Interlocked.Increment(ref animationStartVersion);
+                }
                 this.currentTileAnimationIndex = 0;
                 this.currentTileStayIndex = 0;
                 switch (value)
@@ -13533,7 +13548,12 @@ namespace GameObjects
             }
             set
             {
+                bool started = value && !this.showNumber;
                 this.showNumber = value;
+                if (started)
+                {
+                    Interlocked.Increment(ref animationStartVersion);
+                }
                 if (!value)
                 {
                     if (this.IncrementNumberList != null)
@@ -14024,7 +14044,12 @@ namespace GameObjects
             }
             set
             {
+                bool started = value > 0 && this.waitForDeepChaosFrameCount <= 0;
                 this.waitForDeepChaosFrameCount = value;
+                if (started)
+                {
+                    Interlocked.Increment(ref animationStartVersion);
+                }
                 if (((value == 0) && this.WaitForDeepChaos) && ((this.OrientationTroop != null) && !this.OrientationTroop.Destroyed))
                 {
                     if (this.OnCastDeepChaos != null)
