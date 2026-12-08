@@ -127,7 +127,7 @@ namespace MapLayerPlugin
                 if (StaticMethods.PointInRectangle(position, this.NormalLayerDisplayPosition))
                 {
                     Session.GlobalVariables.ShowGrid = !Session.GlobalVariables.ShowGrid;
-                    
+
                 }
 
                 else if (StaticMethods.PointInRectangle(position, this.RoutewayLayerDisplayPosition))
@@ -136,7 +136,7 @@ namespace MapLayerPlugin
                     {
                         Session.GlobalVariables.CurrentMapLayer = MapLayerKind.Routeway;
                     }
-                    else 
+                    else
                     {
                         Session.GlobalVariables.CurrentMapLayer = MapLayerKind.Normal;
                     }
