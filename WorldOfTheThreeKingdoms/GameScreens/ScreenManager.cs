@@ -138,30 +138,39 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void FrameFunction_Architecture_AfterGetBeMergedMilitaries() // 合并
         {
-            this.CurrentGameObjects = this.CurrentArchitecture.BeMergedMilitaryList.GetSelectedList();
-            if (this.CurrentGameObjects != null)
+            var toMerge = this.CurrentArchitecture.BeMergedMilitaryList.GetSelectedList();
+            this.CurrentGameObjects = toMerge;
+
+            if (toMerge != null && toMerge.Count > 0)
             {
-                foreach (Military military in this.CurrentGameObjects)
+                var current = this.CurrentMilitary;
+                var maxScale = current.Kind.MaxScale;
+                var currentLeaderID = current.LeaderID;
+                var currentArchitecture = current.BelongedArchitecture;
+
+                foreach (Military military in toMerge)
                 {
-                    int increment = (military.Quantity + this.CurrentMilitary.Quantity) - this.CurrentMilitary.Kind.MaxScale;
+                    int increment = (military.Quantity + current.Quantity) - maxScale;
                     if (increment > 0)
-                    {
-                        this.CurrentMilitary.BelongedArchitecture.IncreasePopulation(increment);
-                    }
-                    if (military.LeaderID == this.CurrentMilitary.LeaderID)
-                    {
-                        this.CurrentMilitary.IncreaseQuantity(military.Quantity, military.Morale, military.Combativity, military.Experience, military.LeaderExperience);
-                    }
-                    else
-                    {
-                        this.CurrentMilitary.IncreaseQuantity(military.Quantity, military.Morale, military.Combativity, military.Experience, 0);
-                    }
+                        currentArchitecture.IncreasePopulation(increment);
+
+                    current.IncreaseQuantity(
+                        military.Quantity,
+                        military.Morale,
+                        military.Combativity,
+                        military.Experience,
+                        military.LeaderID == currentLeaderID ? military.LeaderExperience : 0);
                 }
-                foreach (Military military in this.CurrentGameObjects)
+
+                var architecture = this.CurrentArchitecture;
+                var faction = architecture.BelongedFaction;
+                var scenarioMilitaries = Session.Current.Scenario.Militaries;
+
+                foreach (Military military in toMerge)
                 {
-                    this.CurrentArchitecture.RemoveMilitary(military);
-                    this.CurrentArchitecture.BelongedFaction.RemoveMilitary(military);
-                    Session.Current.Scenario.Militaries.Remove(military);
+                    architecture.RemoveMilitary(military);
+                    faction.RemoveMilitary(military);
+                    scenarioMilitaries.Remove(military);
                 }
             }
         }

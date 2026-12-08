@@ -24,7 +24,7 @@ namespace GameObjects.Conditions.ConditionKindPack
         {
             try
             {
-                this.number = int.Parse(parameter);
+                if((parameter.Length) > 0) this.number = int.Parse(parameter);
             }
             catch
             {

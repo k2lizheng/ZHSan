@@ -25,6 +25,11 @@ namespace GameObjects
     [DataContract]
     public class Troop : GameObject
     {
+        // Includes animations started on targets outside the current movement queue.
+        private static int animationStartVersion;
+
+        internal static int AnimationStartVersion => Volatile.Read(ref animationStartVersion);
+
         public void Init()
         {
             weizhixulie = new int[] { 0, 1, -1, 2, -2, 3, -3, 4 };
@@ -116,8 +121,9 @@ namespace GameObjects
 
             targetTroop = (Troop) Session.Current.Scenario.Troops.GetGameObject(targetTroopID);
             targetArchitecture = (Architecture)Session.Current.Scenario.Architectures.GetGameObject(targetArchitectureID);
-        }
-
+                       
+        }       
+        private int[] _terrainAdaptabilityArray;// 添加预计算数组
         private int[] weizhixulie = { 0, 1, -1, 2, -2, 3, -3, 4 };
         private int weizhijishu = 0;
         private int yuanmubiaofangxiang = 0;
@@ -208,7 +214,7 @@ namespace GameObjects
         public bool CombatMethodApplied;
 
         public CombatMethodTable CombatMethods = new CombatMethodTable();
-
+        [DataMember]
         public string CombatMethodsString { get; set; }
 
         private GameArea contactArea = null;
@@ -379,7 +385,7 @@ namespace GameObjects
         public float MultipleOfStratagemTechniquePoint = 1;
         public bool NeverBeIntoChaos;
         public bool NeverBeIntoChaosWhileWaylay;
-        public bool NoAccidentalInjury;
+        public int NoAccidentalInjury = 0;
         public bool NoCounterAttack;
         public bool NotAfraidOfFire;
 
@@ -691,7 +697,7 @@ namespace GameObjects
             InfluenceList list = new InfluenceList();
             foreach (Influence i in this.InfluencesApplying)
             {
-                list.Add(i);
+                list.Add(i, true);
             }
             return list;
         }
@@ -2977,8 +2983,7 @@ namespace GameObjects
                     if (captive.CaptiveFaction == faction)
                     {
                         captive.CaptivePerson.MoveToArchitecture(captive.CaptiveFaction.Capital);
-                        captive.CaptivePerson.SetBelongedCaptive(null, PersonStatus.Normal);
-                        Session.Current.Scenario.Captives.Remove(captive);
+                        captive.CaptivePerson.SetBelongedCaptive(null, PersonStatus.Normal);                        
                     }
                 }
                 faction.AddMilitary(this.Army);
@@ -3036,7 +3041,7 @@ namespace GameObjects
                 {
                     foreach (Person person in personlist)
                     {
-                        this.CatchCaptiveFromTroop(person);
+                        this.CatchCaptiveFromTroop(person, troop);
 
                         foreach (Person q in this.Persons)
                         {
@@ -3061,9 +3066,9 @@ namespace GameObjects
             }
         }
 
-        public void CatchCaptiveFromTroop(Person person)
+        public void CatchCaptiveFromTroop(Person person, Troop troop)
         {
-            person.BelongedTroop.persons.Remove(person);
+            troop.persons.Remove(person);
             Captive captive = Captive.Create(person, this.BelongedFaction);
             if (captive != null)
             {
@@ -3708,6 +3713,7 @@ namespace GameObjects
             military.Leader = troop.BackupArmyLeader;
             military.LeaderExperience = troop.BackupArmyLeaderExperience;
             military.LeaderID = troop.BackupArmyLeaderID;
+            //troop.ID = ID;
             return troop;
         }
 
@@ -3862,6 +3868,7 @@ namespace GameObjects
         private int stuckedFor = 0;
         public void DayEvent()
         {
+            this.StepNotFinished = true; //卡水临时解决方案
             if (this.mingling != "Enter" && this.mingling != "Attack")
             {
                 this.mingling = "";
@@ -4318,7 +4325,7 @@ namespace GameObjects
                 {
                     this.BelongedFaction.RemoveTroop(this);
                 }
-                Session.Current.Scenario.Troops.RemoveTroop(this);
+                Session.Current.Scenario.Troops.RemoveTroop(this);//创建预览的部队不应该在此处移除，暂放着，需调整
             }
         }
 
@@ -4864,7 +4871,7 @@ namespace GameObjects
                     {
                         continue;
                     }
-                    if (this.IfAttackArchitecture(architectureByPosition, last))
+                    if (this.IfAttackArchitecture(architectureByPosition, last) && !list.HasGameObject(architectureByPosition.ID))
                     {
                         list.Add(architectureByPosition);
                     }
@@ -6665,6 +6672,12 @@ namespace GameObjects
 
         public int GetTerrainAdaptability(TerrainKind terrain)
         {
+            if(_terrainAdaptabilityArray == null) InitializeTerrainAdaptability();
+            int index = (int)terrain;
+            return index >= 0 && index < _terrainAdaptabilityArray.Length
+                ? _terrainAdaptabilityArray[index]
+                : 0xdac;
+            /*
             switch (terrain)
             {
                 case TerrainKind.无:
@@ -6701,6 +6714,7 @@ namespace GameObjects
                     return this.CliffAdaptability;
             }
             return 0xdac;
+            */
         }
 
         private int GetTerrainCredit(Point position)
@@ -7858,9 +7872,32 @@ namespace GameObjects
                 }
             }
             Session.Current.Scenario.MapTileData[this.Position.X, this.Position.Y].TileTroop = this;
-            this.RefreshAllData();
+            this.RefreshAllData();            
         }
+        public void InitializeTerrainAdaptability()
+        {
+            int maxTerrainKind = Enum.GetValues(typeof(TerrainKind)).Length;
+            _terrainAdaptabilityArray = new int[maxTerrainKind];
 
+            // 填充默认值（不可通过）
+            for (int i = 0; i < maxTerrainKind; i++)
+            {
+                _terrainAdaptabilityArray[i] = 0xdac;
+            }
+
+            // 设置具体值
+            _terrainAdaptabilityArray[(int)TerrainKind.无] = 0xdac;
+            _terrainAdaptabilityArray[(int)TerrainKind.平原] = this.PlainAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.草原] = this.GrasslandAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.森林] = this.ForrestAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.湿地] = this.MarshAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.山地] = this.MountainAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.水域] = this.WaterAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.峻岭] = this.RidgeAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.荒地] = this.WastelandAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.沙漠] = this.DesertAdaptability;
+            _terrainAdaptabilityArray[(int)TerrainKind.栈道] = this.CliffAdaptability;
+        }
         private void InitializeContactArea()
         {
             foreach (Point point in this.ContactArea.Area)
@@ -10592,6 +10629,7 @@ namespace GameObjects
             this.ViewingDesertFriendlyTroopCount = 0;
             this.ViewingCliffFriendlyTroopCount = 0;
             this.ViewingFriendlyTroopCount = 0;
+            friendlyTroopsInView.Clear();
             foreach (Point point in this.ViewArea.Area)
             {
                 Troop troopByPosition = Session.Current.Scenario.GetTroopByPosition(point);
@@ -10658,6 +10696,7 @@ namespace GameObjects
             this.ViewingDesertHostileTroopCount = 0;
             this.ViewingCliffHostileTroopCount = 0;
             this.ViewingHostileTroopCount = 0;
+            hostileTroopsInView.Clear();
             foreach (Point point in this.ViewArea.Area)
             {
                 Troop troopByPosition = Session.Current.Scenario.GetTroopByPosition(point);
@@ -11253,7 +11292,7 @@ namespace GameObjects
                         return path;
                     }
                     int firstTierPathIndex = this.FirstIndex;
-                    int movabilityLeft = this.MovabilityLeft;
+                    int currentMovePoints = this.MovabilityLeft;
 
 
                     Architecture a = Session.Current.Scenario.GetArchitectureByPosition(position);
@@ -11272,13 +11311,17 @@ namespace GameObjects
                     {
                         Point currentPosition = this.FirstTierPath[firstTierPathIndex];
                         Point nextPosition = this.FirstTierPath[firstTierPathIndex + 1];
-                        int num3 = this.NextPositionCost(currentPosition, nextPosition, kind);
-                        if (num3 <= movabilityLeft)
+                        int movecost = this.NextPositionCost(currentPosition, nextPosition, kind);
+                        if (movecost <= currentMovePoints)
                         {
                             Troop troop2 = Session.Current.Scenario.GetTroopByPosition(nextPosition);
                             if (troop2 == null)          //穿越友军
                             {
+                                // 直接移动到空位
+                                this.MovabilityLeft -= (this.MovabilityLeft - currentMovePoints + movecost);
+                                this.FirstIndex = firstTierPathIndex + 1;
                                 this.StepNotFinished = false;
+                                this.Position = nextPosition;   // 会触发 setter，更新地图注册等
                                 return path;
                             }
 
@@ -11305,7 +11348,7 @@ namespace GameObjects
                                 }
                             }
 
-                            movabilityLeft -= num3;
+                            currentMovePoints -= movecost;
                             firstTierPathIndex++;
                         }
                         else    //前面友军队伍很长，没有移动力穿越
@@ -11363,50 +11406,34 @@ namespace GameObjects
 
             if (stuckedFor >= 5)
             {
-                int x = this.RealDestination.X - this.Position.X;
-                int y = this.RealDestination.Y - this.Position.Y;
-                if (x >= 0 && y > 0)
+                int dx = this.RealDestination.X - this.Position.X;
+                int dy = this.RealDestination.Y - this.Position.Y;
+
+                if (dx == 0 && dy == 0)
                 {
-                    if (GameObject.Chance((int) ((double) x / y * 100.0)) )
-                    {
-                        this.Position = new Point(this.Position.X + 1, this.Position.Y);
-                    } 
-                    else 
-                    {
-                        this.Position = new Point(this.Position.X, this.Position.Y + 1);
-                    }
+                    // 已到达
                 }
-                else if (x >= 0 && y < 0)
+                else if (dx == 0)
                 {
-                    if (GameObject.Chance((int)((double)x / Math.Abs(y) * 100.0)))
-                    {
-                        this.Position = new Point(this.Position.X + 1, this.Position.Y);
-                    }
-                    else
-                    {
-                        this.Position = new Point(this.Position.X, this.Position.Y - 1);
-                    }
+                    this.Position = new Point(this.Position.X, this.Position.Y + Math.Sign(dy));
                 }
-                else if (x < 0 && y >= 0)
+                else if (dy == 0)
                 {
-                    if (GameObject.Chance((int)((double)y / Math.Abs(x) * 100.0)))
-                    {
-                        this.Position = new Point(this.Position.X, this.Position.Y + 1);
-                    }
-                    else
-                    {
-                        this.Position = new Point(this.Position.X - 1, this.Position.Y);
-                    }
+                    this.Position = new Point(this.Position.X + Math.Sign(dx), this.Position.Y);
                 }
                 else
                 {
-                    if (GameObject.Chance((int)((double)Math.Abs(y) / Math.Abs(x) * 100.0)))
+                    int absDx = Math.Abs(dx);
+                    int absDy = Math.Abs(dy);
+                    int total = absDx + absDy;
+                    int chanceX = (int)((double)absDx / total * 100.0);
+                    if (GameObject.Chance(chanceX))
                     {
-                        this.Position = new Point(this.Position.X, this.Position.Y - 1);
+                        this.Position = new Point(this.Position.X + Math.Sign(dx), this.Position.Y);
                     }
                     else
                     {
-                        this.Position = new Point(this.Position.X - 1, this.Position.Y);
+                        this.Position = new Point(this.Position.X, this.Position.Y + Math.Sign(dy));
                     }
                 }
             }
@@ -11596,7 +11623,13 @@ namespace GameObjects
                 }
                 else if (this.AIResetDestination())
                 {
-                    this.WillTroop = this.TargetTroop;
+                    try
+                    {
+                        this.WillTroop = this.TargetTroop;
+                    }
+                    catch (Exception)
+                    {                      
+                    }                   
                 }
                 else
                 {
@@ -11681,7 +11714,12 @@ namespace GameObjects
             }
             set
             {
+                bool started = value != TroopAction.Stop && this.action == TroopAction.Stop;
                 this.action = value;
+                if (started)
+                {
+                    Interlocked.Increment(ref animationStartVersion);
+                }
                 switch (this.action)
                 {
                     case TroopAction.Attack:
@@ -13205,6 +13243,7 @@ namespace GameObjects
             {
                 if (!this.Destroyed)
                 {
+                    //Point oldPosition = this.position;   // 保存旧位置
                     this.PreviousPosition = this.position;
                     this.position = value;
 
@@ -13217,8 +13256,11 @@ namespace GameObjects
                         if(this.army!=null)
                         {
                             bool runAnimation = Session.Current.Scenario.IsKnownToAnyPlayer(this)&& Session.MainGame.mainGameScreen.TileInScreen(this.position);
+                            
+                            // 关键修复：oldInWater 用旧位置，newInWater 用新位置
+                            bool oldInWater = this.Army.bushiShuijunBingqieChuyuShuiyu(this.PreviousPosition);
+                            //bool oldInWater = this.Army.bushiShuijunBingqieChuyuShuiyu(this.position);
 
-                            bool oldInWater = this.Army.bushiShuijunBingqieChuyuShuiyu(this.position);
                             bool newInWater = this.Army.bushiShuijunBingqieChuyuShuiyu(value);
                             bool changeArmyKind = oldInWater != newInWater;
 
@@ -13274,7 +13316,9 @@ namespace GameObjects
                             }
                             else
                             {
-                                this.StepNotFinished = false;
+                                // 加固：如果注册失败，再尝试重新注册一次，避免状态不同步
+                                Session.Current.Scenario.SetMapTileTroop(this);
+                                this.StepNotFinished = Session.Current.Scenario.GetTroopByPosition(this.position) == this;
                             }
                             if (this.FirstTierPath != null && runAnimation)
                             {
@@ -13295,7 +13339,12 @@ namespace GameObjects
             }
             set
             {
+                bool started = value != TroopPreAction.无 && this.preAction == TroopPreAction.无;
                 this.preAction = value;
+                if (started)
+                {
+                    Interlocked.Increment(ref animationStartVersion);
+                }
                 this.currentTileAnimationIndex = 0;
                 this.currentTileStayIndex = 0;
                 switch (value)
@@ -13499,7 +13548,12 @@ namespace GameObjects
             }
             set
             {
+                bool started = value && !this.showNumber;
                 this.showNumber = value;
+                if (started)
+                {
+                    Interlocked.Increment(ref animationStartVersion);
+                }
                 if (!value)
                 {
                     if (this.IncrementNumberList != null)
@@ -13782,7 +13836,7 @@ namespace GameObjects
                             found = true;
                             break;
                         }
-                        else if (a != null && this.Army.Kind.ArchitectureCounterDamageRate <= 0 && !this.BelongedFaction.IsFriendly(a.BelongedFaction))
+                        else if (a != null && this.Army.Kind.ArchitectureCounterDamageRate <= 0 && !this.Leader.BelongedFaction.IsFriendly(a.BelongedFaction))
                         {
                             this.TargetArchitecture = a;
                             found = true;
@@ -13901,7 +13955,7 @@ namespace GameObjects
         {
             get
             {
-                return (this.BaseNoAccidentalInjury || this.NoAccidentalInjury);
+                return (this.BaseNoAccidentalInjury || this.NoAccidentalInjury > 0);
             }
         }
 
@@ -13990,7 +14044,12 @@ namespace GameObjects
             }
             set
             {
+                bool started = value > 0 && this.waitForDeepChaosFrameCount <= 0;
                 this.waitForDeepChaosFrameCount = value;
+                if (started)
+                {
+                    Interlocked.Increment(ref animationStartVersion);
+                }
                 if (((value == 0) && this.WaitForDeepChaos) && ((this.OrientationTroop != null) && !this.OrientationTroop.Destroyed))
                 {
                     if (this.OnCastDeepChaos != null)
@@ -14370,20 +14429,42 @@ namespace GameObjects
 
         public float InfluenceKindValue(int id)
         {
-            float result = 0;
-            foreach (Influence i in Session.Current.Scenario.GameCommonData.AllInfluences.Influences.Values)
+            //float result = 0;
+            //foreach (Influence i in Session.Current.Scenario.GameCommonData.AllInfluences.Influences.Values)
+            //{
+            //    if (i.Kind.ID == id)
+            //    {
+            //        foreach (ApplyingTroop j in i.appliedTroop)
+            //        {
+            //            if (j.troop == this)
+            //            {
+            //                result += i.Value;
+            //            }
+            //        }
+            //    }
+            //}
+            //return result;
+            float result = 0f;
+
+            // 缓存引用，避免重复访问
+            var allInfluences = Session.Current.Scenario.GameCommonData.AllInfluences.Influences;
+
+            // 遍历所有影响
+            foreach (var kvp in allInfluences)
             {
-                if (i.Kind.ID == id)
+                var i = kvp.Value;
+
+                // 检查影响类型ID是否匹配
+                if (i.Kind.ID != id) continue;
+
+                // 使用TryGetValue快速查找当前部队的记录
+                if (i.appliedTroop.TryGetValue(this, out var applyingTroopSet))
                 {
-                    foreach (ApplyingTroop j in i.appliedTroop)
-                    {
-                        if (j.troop == this)
-                        {
-                            result += i.Value;
-                        }
-                    }
+                    // 累加影响值：每个ApplyingTroop计数一次
+                    result += i.Value * applyingTroopSet.Count;
                 }
             }
+
             return result;
         }
         public bool DrawSelected = false;

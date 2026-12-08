@@ -1,20 +1,21 @@
 ﻿using GameGlobal;
+using GameManager;
 using GameObjects.Animations;
+using GameObjects.Conditions;
 using GameObjects.FactionDetail;
+using GameObjects.Influences;
 using GameObjects.PersonDetail;
 using GameObjects.TroopDetail;
-using GameObjects.Influences;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Platforms;
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.IO;
-using GameObjects.Conditions;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
-using Platforms;
 using Tools;
-using GameManager;
 
 namespace GameObjects
 {
@@ -494,16 +495,19 @@ namespace GameObjects
         }
 
         public void SetBelongedCaptive(Captive c, PersonStatus newState)
-        {
-            this.belongedCaptive = c;
+        {            
             if (c == null)
             {
+                Session.Current.Scenario.Captives.Remove(this.belongedCaptive);
+                this.belongedCaptive = c;
                 this.Status = newState;
             }
             else
             {
+                this.belongedCaptive = c;
                 this.Status = PersonStatus.Captive;
-            }
+                Session.Current.Scenario.Captives.Add(this.belongedCaptive);
+            }           
         }
 
         private float oldInjuraRate = 1.0f;
@@ -1793,6 +1797,7 @@ namespace GameObjects
                 this.IsGeneratedChildren = false;
                 ExtensionInterface.call("PersonBecomeAvailable", new Object[] { Session.Current.Scenario, this });
                 Session.Current.Scenario.PreparedAvailablePersons.Add(this);
+                Session.Current.Scenario.AvailablePersons.Add(this);
                 return true;
             }
             return false;
@@ -1965,9 +1970,9 @@ namespace GameObjects
 
                 if (this.WorkKind != ArchitectureWorkKind.无) this.WorkKind = ArchitectureWorkKind.无;
 
-                this.RecruitmentMilitary.ID = -1;
+                if (this.RecruitmentMilitary != null) this.RecruitmentMilitary.ID = -1;
 
-               // throw new Exception("try to kill person onway");
+                // throw new Exception("try to kill person onway");
             }
 
             if (this.Spouse != null && this.Spouse.Spouse != null)
@@ -2135,7 +2140,7 @@ namespace GameObjects
         {
             get
             {
-                foreach (Troop t in Session.Current.Scenario.Troops.GameObjects)
+                foreach (Troop t in Session.Current.Scenario.Troops.GameObjects.Cast<Troop>())
                 {
                     if (t.Persons.GameObjects.Contains(this))
                     {
@@ -3060,7 +3065,7 @@ namespace GameObjects
             this.OutsideTask = OutsideTaskKind.无;
             if (this.ConvincingPerson != null && this.ConvincingPerson.BelongedArchitecture != null)
             {
-                if (this.ConvincingPerson.BelongedFaction == this.BelongedFaction) return;
+                if (this.ConvincingPerson.BelongedFaction == null || this.ConvincingPerson.BelongedFaction == this.BelongedFaction) return;
 
                 Architecture architectureByPosition = Session.Current.Scenario.GetArchitectureByPosition(this.OutsideDestination.Value);
                 if (architectureByPosition != null && (this.ConvincingPerson.Status == PersonStatus.Normal || this.ConvincingPerson.Status == PersonStatus.NoFaction))
@@ -3243,7 +3248,7 @@ namespace GameObjects
 
             int idealOffset = Person.GetIdealOffset(target, this.BelongedFaction.Leader) - this.ConvinceIdealSkip;
 
-            
+            if (target.BelongedFaction != null && target.BelongedFaction.Leader == target) return false;
             ConvinceSuccess =
                     (
              ((target.IsCaptive && architectureByPosition.IsCaptiveInArchitecture(target.BelongedCaptive))
@@ -4313,13 +4318,31 @@ namespace GameObjects
             {
                 foreach (Person person in Session.Current.Scenario.Persons)
                 {
-                    if (((((!person.Available && person.Alive) && (person.YearAvailable <= Session.Current.Scenario.Date.Year)) && GameObject.Chance(20)) && (person.AvailableLocation == this.TargetArchitecture.ID)) && ((((((Session.GlobalVariables.CommonPersonAvailable && (person.ID >= 0)) && (person.ID <= 0x1b57)) || ((Session.GlobalVariables.AdditionalPersonAvailable && (person.ID >= 0x1f40)) && (person.ID <= 0x2327))) || ((Session.GlobalVariables.PlayerPersonAvailable && (person.ID >= 0x2328)) && (person.ID <= 0x270f))) && !Session.Current.Scenario.PreparedAvailablePersons.HasGameObject(person)) && person.BeAvailable()))
-                    {
-                        pack.FoundPerson = person;
-                        return true;
-                    }
-                }
+                    // 基础条件判断
+                    if (!person.Alive || person.Available) continue;
+                    if (person.YearAvailable > Session.Current.Scenario.Date.Year) continue;
+                    if (person.AvailableLocation != this.TargetArchitecture.ID) continue;
 
+                    // ID范围验证
+                    int id = person.ID;
+                    bool isIdValid =
+                        (Session.GlobalVariables.CommonPersonAvailable && id >= 0 && id <= 0x1b57) ||
+                        (Session.GlobalVariables.AdditionalPersonAvailable && id >= 0x1f40 && id <= 0x2327) ||
+                        (Session.GlobalVariables.PlayerPersonAvailable && id >= 0x2328 && id <= 0x270f);
+
+                    if (!isIdValid) continue;
+                   
+                    if (Session.Current.Scenario.PreparedAvailablePersons.HasGameObject(person)) continue;
+                    
+                    if (!GameObject.Chance(20)) continue;
+                   
+                    if (!person.BeAvailable()) continue;
+                  
+                    // 找到符合条件的person
+                    person.locationArchitecture = this.TargetArchitecture;
+                    pack.FoundPerson = person;
+                    return true;
+                }           
                 if (GameObject.Random((this.BelongedFaction.PersonCount - 50) / 50) == 0)
                 {
                     if (GameObject.Random((int)(10000 * Math.Pow(this.BelongedFaction.PersonCount, Session.Parameters.SearchPersonArchitectureCountPower))) <
@@ -4758,22 +4781,7 @@ namespace GameObjects
             {
                 if (GameObject.Random((this.StudyingTitle.Level * 2) + 8) + this.StudyingTitle.Kind.SuccessRate >= (this.StudyingTitle.Level * 2 - Session.Parameters.LearnTitleSuccessRate))
                 {
-                    this.PurifyTitles(false);
-
-                    foreach (Title t in this.RealTitles)
-                    {
-                        if (t.Kind.ID == this.StudyingTitle.Kind.ID)
-                        {
-                            t.Influences.PurifyInfluence(this, GameObjects.Influences.Applier.Title, t.ID, false);
-                            this.RealTitles.Remove(t);
-                            break;
-                        }
-
-                    }
-                    this.RealTitles.Add(this.StudyingTitle);
-                    this.StudyingTitle.Influences.ApplyInfluence(this, GameObjects.Influences.Applier.Title, this.StudyingTitle.ID, false);
-
-                    Session.Current.Scenario.YearTable.addObtainedTitleEntry(Session.Current.Scenario.Date, this, this.StudyingTitle);
+                    this.LearnTitle(this.StudyingTitle);
 
                     ExtensionInterface.call("StudyTitleSuccess", new Object[] { Session.Current.Scenario, this, this.StudyingTitle });
                     if (this.OnStudyTitleFinished != null && this.ManualStudy)
@@ -4973,8 +4981,8 @@ namespace GameObjects
 
         public GameObjectList GetAppointableTitleList()
         {
-            this.AppointableTitleList.Clear();
-            foreach (Title title in Session.Current.Scenario.GameCommonData.AllTitles.Titles.Values)
+            this.AppointableTitleList.Clear();           
+            foreach (Title title in Session.Current.Scenario.GetLearnableTitles()) //foreach (Title title in Session.Current.Scenario.GameCommonData.AllTitles.Titles.Values)
             {
                 if (!this.RealTitles.Contains(title) && !this.HasHigherLevelTitle(title) && title.ManualAward && title.CanLearn(this,true))        
                 {
@@ -5485,9 +5493,15 @@ namespace GameObjects
         public void LeaveFaction()
         {
             Faction oldFaction = this.BelongedFaction;
-            if (GameObject.Chance(20) && this.LocationArchitecture != null && this.Status == PersonStatus.Normal && this.BelongedFaction != null && this.BelongedFaction.Leader != this && !this.IsCaptive)
+            if (GameObject.Chance(20) && this.LocationArchitecture != null && this.Status == PersonStatus.Normal && oldFaction != null && oldFaction.Leader != this && !this.IsCaptive)
             {
-                if ((this.Loyalty < 50) && GameObject.Chance(100 - this.Loyalty * 2) && (GameObject.Random(this.Loyalty * (1 + (int)this.PersonalLoyalty)) <= GameObject.Random(5)))
+                if (this.InjureRate < 1 && !Session.Current.Scenario.IsPlayer(oldFaction))
+                {
+                    return;
+                }
+
+                int loyalty = this.Loyalty;
+                if (loyalty < 50 && GameObject.Chance(100 - loyalty * 2) && GameObject.Random(loyalty * (1 + (int)this.PersonalLoyalty)) <= GameObject.Random(5))
                 {
                     this.LeaveToNoFaction();
                     ArchitectureList allArch = Session.Current.Scenario.Architectures;
@@ -5623,7 +5637,7 @@ namespace GameObjects
         {
             get
             {
-                return WillLoseLoyalty || (this.BelongedCaptive.LocationArchitecture.captiveLoyaltyFall.Count > 0);
+                return WillLoseLoyalty || (this.BelongedCaptive != null && this.BelongedCaptive.LocationArchitecture.captiveLoyaltyFall.Count > 0);
             }
         }
 
@@ -5648,7 +5662,7 @@ namespace GameObjects
             }
             else
             {
-                if (this.LocationArchitecture != null)
+                if (this.BelongedCaptive.LocationArchitecture != null)
                 {
                     foreach (KeyValuePair<int, int> i in this.BelongedCaptive.LocationArchitecture.captiveLoyaltyFall)
                     {
@@ -7548,7 +7562,20 @@ namespace GameObjects
             }
             return false;
             */
-            return this.Titles != null;
+            //return this.Titles != null;
+            if (RealTitles == null || RealTitles.Count == 0) return false;
+
+            // 若全局开关关着，RealTitles 非空即代表有 title
+            if (!Session.GlobalVariables.EnableAgeAbilityFactor)
+                return true;
+
+            // 否则逐个判断年龄，找到任一有效即可，提前返回
+            foreach (Title t in RealTitles)
+            {
+                if (this.CanOwnTitleByAge(t))
+                    return true;
+            }
+            return false;
         }
 
         public bool HasSkill(int id)
@@ -8124,12 +8151,14 @@ namespace GameObjects
                 return (int)(((2 * (this.NormalPolitics + this.NormalGlamour)) + this.IncrementOfAgricultureAbility) * (1f + this.RateIncrementOfAgricultureAbility));
             }
         }
-
+        private int _cachedNormalCommand;
         public int NormalCommand
         {
             get
             {
-                return (int)(Math.Min((int)((this.CommandIncludingExperience + this.InfluenceIncrementOfCommand) * this.InfluenceRateOfCommand), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunAbilityFactor * this.InjureRate);
+                if(_cachedNormalCommand > 0) return _cachedNormalCommand;
+                _cachedNormalCommand = (int)(Math.Min((int)((this.CommandIncludingExperience + this.InfluenceIncrementOfCommand) * this.InfluenceRateOfCommand), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunAbilityFactor * this.InjureRate);
+                return _cachedNormalCommand;
             }
         }
 
@@ -8164,12 +8193,14 @@ namespace GameObjects
                 return (int)(((((this.NormalStrength + this.NormalCommand) + this.NormalIntelligence) + this.NormalPolitics) + this.IncrementOfEnduranceAbility) * (1f + this.RateIncrementOfEnduranceAbility));
             }
         }
-
+        private int _cachedNormalGlamour;
         public int NormalGlamour
         {
             get
             {
-                return (int)(Math.Min((int)((this.GlamourIncludingExperience + this.InfluenceIncrementOfGlamour) * this.InfluenceRateOfGlamour), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunAbilityFactor * this.InjureRate);
+                if(_cachedNormalGlamour > 0) return _cachedNormalGlamour;
+                _cachedNormalGlamour = (int)(Math.Min((int)((this.GlamourIncludingExperience + this.InfluenceIncrementOfGlamour) * this.InfluenceRateOfGlamour), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunAbilityFactor * this.InjureRate);
+                return _cachedNormalGlamour;
             }
         }
 
@@ -8180,12 +8211,14 @@ namespace GameObjects
                 return (int)(Math.Min((int)((this.GlamourIncludingExperience + this.InfluenceIncrementOfGlamour) * this.InfluenceRateOfGlamour), Session.GlobalVariables.MaxAbility) * this.AbilityAgeFactor);
             }
         }
-
+        private int _cachedNormalIntelligence;
         public int NormalIntelligence
         {
             get
             {
-                return (int)(Math.Min((int)((this.IntelligenceIncludingExperience + this.InfluenceIncrementOfIntelligence) * this.InfluenceRateOfIntelligence), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunAbilityFactor * this.InjureRate);
+                if (_cachedNormalIntelligence > 0) return _cachedNormalIntelligence;
+                _cachedNormalIntelligence = (int)(Math.Min((int)((this.IntelligenceIncludingExperience + this.InfluenceIncrementOfIntelligence) * this.InfluenceRateOfIntelligence), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunAbilityFactor * this.InjureRate);
+                return _cachedNormalIntelligence;
             }
         }
 
@@ -8212,12 +8245,14 @@ namespace GameObjects
                 return (this.surName + this.givenName);
             }
         }
-
+        private int _cachedNormalPolitics;
         public int NormalPolitics
         {
             get
             {
-                return (int)(Math.Min((int)((this.PoliticsIncludingExperience + this.InfluenceIncrementOfPolitics) * this.InfluenceRateOfPolitics), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunAbilityFactor * this.InjureRate);
+                if(_cachedNormalPolitics > 0) return _cachedNormalPolitics;
+                _cachedNormalPolitics = (int)(Math.Min((int)((this.PoliticsIncludingExperience + this.InfluenceIncrementOfPolitics) * this.InfluenceRateOfPolitics), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunAbilityFactor * this.InjureRate);
+                return _cachedNormalPolitics;
             }
         }
 
@@ -8236,12 +8271,14 @@ namespace GameObjects
                 return (int)((((2 * this.NormalCommand) + (2 * this.NormalGlamour)) + this.IncrementOfRecruitmentAbility) * (1f + this.RateIncrementOfRecruitmentAbility));
             }
         }
-
+        private int _cachedNormalStrength;
         public int NormalStrength
         {
             get
             {
-                return (int)(Math.Min((int)((this.StrengthIncludingExperience + this.InfluenceIncrementOfStrength) * this.InfluenceRateOfStrength), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunStrengthFactor * this.InjureRate);
+                if (_cachedNormalStrength > 0) return _cachedNormalStrength;
+                _cachedNormalStrength = (int)(Math.Min((int)((this.StrengthIncludingExperience + this.InfluenceIncrementOfStrength) * this.InfluenceRateOfStrength), Session.GlobalVariables.MaxAbility) * this.TirednessFactor * this.AbilityAgeFactor * this.RelationAbilityFactor * this.huaiyunStrengthFactor * this.InjureRate);
+                return _cachedNormalStrength;
             }
         }
 
@@ -8862,26 +8899,68 @@ namespace GameObjects
 
         private int ExpAddMthd(int ExperienceNow, int BaseAttribute)
         {
-            int num = 0;
-            while (ExperienceNow >= (int)(Math.Pow((BaseAttribute + num), 5) / 1000000 + 100))
+            int exp = ExperienceNow;
+            int attr = BaseAttribute;
+            int levelUps = 0;
+
+            // 公式：expNeeded = baseExp + diff * scale
+            // 其中 diff = Math.Abs(attr - 50)
+            const int baseExp = 1000;  // 50级时的基础经验
+            const int scale = 100;     // 缩放系数
+
+            while (exp > 0)
             {
-                ExperienceNow -= (int)(Math.Pow((BaseAttribute + num), 5) / 1000000 + 100);
-                BaseAttribute++;
-                num++;
+                int diff = Math.Abs(attr - 50);
+                int expNeeded = baseExp + diff * scale;
+
+                if (exp >= expNeeded)
+                {
+                    exp -= expNeeded;
+                    attr++;
+                    levelUps++;
+                }
+                else
+                {
+                    break;
+                }
             }
-            return num;
+
+            return levelUps;
         }
 
         private int AttrLevelUpNeedExp(int ExperienceNow, int BaseAttribute)
         {
-            int num = 0;
-            int num2 = ExperienceNow;
-            while (num2 >= (int)(Math.Pow((BaseAttribute + num), 5) / 1000000 + 100))
+            const int baseExp = 1000;
+            const int scale = 100;
+
+            int remainingExp = ExperienceNow;
+            int currentAttr = BaseAttribute;
+            int usedExp = 0;
+
+            // 计算可以升多少级
+            while (remainingExp >= 0)
             {
-                num2 -= (int)(Math.Pow((BaseAttribute + num), 5) / 1000000 + 100);
-                num++;
+                int diff = Math.Abs(currentAttr - 50);
+                int expNeeded = baseExp + diff * scale;
+
+                if (remainingExp >= expNeeded)
+                {
+                    remainingExp -= expNeeded;
+                    usedExp += expNeeded;
+                    currentAttr++;
+                }
+                else
+                {
+                    break;
+                }
             }
-            return ((int)(Math.Pow((BaseAttribute + num), 5) / 1000000 + 100) - num2 + ExperienceNow);
+
+            // 计算下一级升级所需经验
+            int nextDiff = Math.Abs(currentAttr - 50);
+            int nextLevelExp = baseExp + nextDiff * scale;
+
+            // 按照原始函数逻辑：下一级所需经验 + 剩余经验 + 已使用的总经验
+            return nextLevelExp + remainingExp + usedExp;
         }
 
         public int Strength
@@ -9829,6 +9908,7 @@ namespace GameObjects
             r.YearJoin = Session.Current.Scenario.Date.Year;
 
             Session.Current.Scenario.Persons.Add(r);
+            Session.Current.Scenario.AvailablePersons.Add(r);
 
             ExtensionInterface.call("CreatePerson", new Object[] { Session.Current.Scenario, r });
         }
@@ -9855,28 +9935,41 @@ namespace GameObjects
 
         private static void HandleTitle(Person r, int officerType, int titleChance)
         {
-            if (GameObject.Chance(titleChance))
+            if (!GameObject.Chance(titleChance))
+                return;
+
+            var titles = Title.GetKindTitleDictionary();
+
+            foreach (var kv in titles)
             {
-                Dictionary<TitleKind, List<Title>> titles = Title.GetKindTitleDictionary();
-                foreach (KeyValuePair<TitleKind, List<Title>> kv in titles)
+                // 预检查 officerType 是否有效
+                if (officerType < 0)
+                    continue;
+
+                var validTitles = new Dictionary<Title, float>();
+
+                foreach (var t in kv.Value)
                 {
-                    Dictionary<Title, float> chances = new Dictionary<Title, float>();
-                    foreach (Title t in kv.Value)
+                    // 提前检查 officerType 是否在有效范围内
+                    if (officerType >= t.GenerationChance.Length)
+                        continue;
+
+                    if (t.CanBeChosenForGenerated(r))
                     {
-                        if (t.CanBeChosenForGenerated(r))
+                        var chance = t.GenerationChance[officerType];
+                        if (chance > 0) // 只有概率大于0才加入
                         {
-                            chances.Add(t, t.GenerationChance[(int)officerType]);
+                            validTitles.Add(t, chance);
                         }
                     }
+                }
 
-                    if (chances.Count > 0)
-                    {
-                        r.RealTitles.Add(GameObject.WeightedRandom(chances));
-                    }
+                if (validTitles.Count > 0)
+                {
+                    r.RealTitles.Add(GameObject.WeightedRandom(validTitles));
                 }
             }
         }
-
         private static void HandleStunt(Person r, int officerType)
         {
             foreach (Stunt s in Session.Current.Scenario.GameCommonData.AllStunts.Stunts.Values)
@@ -10059,7 +10152,7 @@ namespace GameObjects
             }
 
             Session.Current.Scenario.Persons.Add(r);
-            
+            Session.Current.Scenario.AvailablePersons.Add(r);
         }
 
         private static void HandleChildrenBiography(Person father, Person mother, Person r, Architecture bornArch, bool generateAbilityBiography = true)
@@ -11677,6 +11770,15 @@ namespace GameObjects
             {
                 return !this.Trainable || this.TrainPolicy == null ? "----" : this.TrainPolicy.Name;
             }
+        }
+
+        public void UpdateDailyFactors()
+        {
+            _cachedNormalCommand = 0;
+            _cachedNormalGlamour = 0;
+            _cachedNormalIntelligence = 0;
+            _cachedNormalPolitics = 0;
+            _cachedNormalStrength = 0;
         }
 
     }

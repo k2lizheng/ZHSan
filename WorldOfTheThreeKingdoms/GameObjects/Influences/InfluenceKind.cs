@@ -1,9 +1,10 @@
 ﻿using GameObjects;
-using System;
-using System.Runtime.InteropServices;
-using Microsoft.Xna.Framework;
-using System.Runtime.Serialization;
 using GameObjects.Influences.InfluenceKindPack;
+using Microsoft.Xna.Framework;
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences
 {
@@ -476,11 +477,7 @@ namespace GameObjects.Influences
             {
                 foreach (Person p in architecture.Persons)
                 {
-                    ApplyInfluenceKind(p, i, applier, applierID, false);
-                    if (this.combat && p.LocationTroop != null)
-                    {
-                        p.LocationTroop.InfluencesApplying.Add(i);
-                    }
+                    ApplyInfluenceKind(p, i, applier, applierID, false);                    
                 }
             }
         }
@@ -516,11 +513,7 @@ namespace GameObjects.Influences
             {
                 foreach (Person p in faction.Persons)
                 {
-                    ApplyInfluenceKind(p, i, applier, applierID, false);
-                    if (this.combat && p.LocationTroop != null)
-                    {
-                        p.LocationTroop.InfluencesApplying.Add(i);
-                    }
+                    ApplyInfluenceKind(p, i, applier, applierID, false);                    
                 }
             }
         }
@@ -536,11 +529,7 @@ namespace GameObjects.Influences
                 if (i.appliedPerson.Add(new ApplyingPerson(person, applier, applierID)))                
                 {
                     ApplyInfluenceKind(person);
-                }
-                if (this.combat && person.LocationTroop != null)
-                {
-                    person.LocationTroop.InfluencesApplying.Add(i);
-                }
+                }               
             }
             if (this.Type == InfluenceType.战斗 || this.Type == InfluenceType.建筑战斗)
             {
@@ -564,17 +553,45 @@ namespace GameObjects.Influences
 
         public void ApplyInfluenceKind(Troop troop, Influence i, Applier applier, int applierID)
         {
-            if (this.Type == InfluenceType.战斗 || this.Type == InfluenceType.建筑战斗)
+            //if (this.Type == InfluenceType.战斗 || this.Type == InfluenceType.建筑战斗)
+            //{
+            //    if (i.appliedTroop.Add(new ApplyingTroop(troop, applier, applierID)) || (this.ID >= 390 && this.ID <= 399) || this.ID == 720 || this.ID == 721)              
+            //    {
+            //        troop.InfluencesApplying.Add(i);
+            //        ApplyInfluenceKind(troop);
+            //        if ( (this.ID >= 390 && this.ID <= 399) || this.ID == 720 || this.ID == 721)
+            //        {
+            //            troop.InfluencesApplying.Remove(i);                      
+            //        }
+            //    }
+            //}
+            // 类型检查
+            if (this.Type != InfluenceType.战斗 && this.Type != InfluenceType.建筑战斗)
+                return;
+
+            // 获取或创建该部队的ApplyingTroop集合
+            if (!i.appliedTroop.TryGetValue(troop, out var applyingTroopSet))
             {
-                if (i.appliedTroop.Add(new ApplyingTroop(troop, applier, applierID)) || (this.ID >= 390 && this.ID <= 399) || this.ID == 720 || this.ID == 721)              
-                {
-                    troop.InfluencesApplying.Add(i);
-                    ApplyInfluenceKind(troop);
-                    if ( (this.ID >= 390 && this.ID <= 399) || this.ID == 720 || this.ID == 721)
-                    {
-                        troop.InfluencesApplying.Remove(i);                      
-                    }
-                }
+                applyingTroopSet = new HashSet<ApplyingTroop>();
+                i.appliedTroop[troop] = applyingTroopSet;
+            }
+
+            // 创建新的ApplyingTroop（如果不存在）
+            var newApplyingTroop = new ApplyingTroop(troop, applier, applierID);
+            bool added = applyingTroopSet.Add(newApplyingTroop);
+
+            // 计略影响ID检查
+            bool specialInfluence = (this.ID >= 390 && this.ID <= 399) || this.ID == 720 || this.ID == 721;
+
+            // 如果添加成功或是特殊影响
+            if (added || specialInfluence)
+            {
+                troop.InfluencesApplying.Add(i);
+                ApplyInfluenceKind(troop);
+            }
+            if (specialInfluence) 
+            {
+                troop.InfluencesApplying.Remove(i);
             }
         }
 
@@ -629,11 +646,7 @@ namespace GameObjects.Influences
             {
                 foreach (Person p in architecture.Persons)
                 {
-                    PurifyInfluenceKind(p, i, applier, applierID, false);
-                    if (this.combat && p.LocationTroop != null)
-                    {
-                        p.LocationTroop.InfluencesApplying.Remove(i);
-                    }
+                    PurifyInfluenceKind(p, i, applier, applierID, false);                  
                 }
             }
         }
@@ -672,11 +685,7 @@ namespace GameObjects.Influences
                 if (i.appliedPerson.Remove(new ApplyingPerson(person, applier, applierID)))
                 {
                     PurifyInfluenceKind(person);
-                }
-                if (this.combat && person.LocationTroop != null)
-                {
-                    person.LocationTroop.InfluencesApplying.Remove(i);
-                }
+                }               
             }
             if (this.Type == InfluenceType.战斗 || this.Type == InfluenceType.建筑战斗)
             {
@@ -700,13 +709,55 @@ namespace GameObjects.Influences
 
         public void PurifyInfluenceKind(Troop troop, Influence i, Applier applier, int applierID)
         {
-            if (this.Type == InfluenceType.战斗 || this.Type == InfluenceType.建筑战斗)
+            //if (this.Type == InfluenceType.战斗 || this.Type == InfluenceType.建筑战斗)
+            //{
+            //    if (i.appliedTroop.Remove(new ApplyingTroop(troop, applier, applierID)))
+            //    {
+            //        troop.InfluencesApplying.Remove(i);
+            //        ApplyingTroop item = new ApplyingTroop(troop, Applier.Skill, 45);
+            //        if (i.appliedTroop.Remove(item))
+            //        {
+            //            i.appliedTroop.Add(item);
+            //            return;
+            //        }
+            //        troop.InfluencesApplying.Remove(i);
+            //        PurifyInfluenceKind(troop);
+            //    }
+            //}
+            // 类型检查
+            if (this.Type != InfluenceType.战斗 && this.Type != InfluenceType.建筑战斗)
+                return;
+
+            // 获取该部队的HashSet
+            if (!i.appliedTroop.TryGetValue(troop, out var applyingTroopSet))
+                return; // 该部队没有对应的ApplyingTroop记录
+
+            // 在HashSet中查找匹配的ApplyingTroop对象
+            ApplyingTroop toRemove = null;
+
+            // 方法1：使用foreach查找（简单直接）
+            foreach (var applyingTroop in applyingTroopSet)
             {
-                if (i.appliedTroop.Remove(new ApplyingTroop(troop, applier, applierID)))
+                if (applyingTroop.applierID == applierID && applyingTroop.applier == applier)
                 {
-                    troop.InfluencesApplying.Remove(i);
-                    PurifyInfluenceKind(troop);
+                    toRemove = applyingTroop;
+                    break;
                 }
+            }
+
+            // 方法2：使用LINQ（简洁但可能有性能开销）
+            // var toRemove = applyingTroopSet.FirstOrDefault(at => 
+            //     at.applierID == applierID && (applier == null || at.applier == applier));
+
+            if (toRemove != null && applyingTroopSet.Remove(toRemove))
+            {
+                if (applyingTroopSet.Count == 0)
+                {
+                    i.appliedTroop.Remove(troop);
+                    troop.InfluencesApplying.Remove(i);
+                }
+
+                PurifyInfluenceKind(troop);
             }
         }
 

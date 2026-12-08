@@ -571,11 +571,11 @@ namespace GameManager
         public static void StartScenario(Scenario scenario, bool save)
         {
             //再加载commondata防止切换mod红字
-            if (!save)
-            {
-                CommonData.Current = Tools.SimpleSerializer.DeserializeJsonFile<CommonData>(@"Content\Data\Common\CommonData.json", false, false);
-                GameScenario.ProcessCommonData(CommonData.Current);
-            }
+            //if (!save)
+            //{
+            //    CommonData.Current = Tools.SimpleSerializer.DeserializeJsonFile<CommonData>(@"Content\Data\Common\CommonData.json", false, false);
+            //    GameScenario.ProcessCommonData(CommonData.Current);
+            //}
 
             var players = scenario.Players.Split(',').RemoveNullOrEmpty().Select(id => int.Parse(id)).NullToEmptyList();
 
@@ -613,6 +613,11 @@ namespace GameManager
             if(Platform.PlatFormType == PlatFormType.Android) 
             {
                 if(!(Setting.Current == null || String.IsNullOrEmpty(Setting.Current.MODRuntime)))
+                //if (Setting.Current != null && !Platform.Current.UserDirectoryExist("Music/" + category))
+                //{
+                //    songs = Platform.Current.GetUserFileNames("Music/" + category);
+                //}
+                //else if(String.IsNullOrEmpty(Setting.Current.MODRuntime))
                 {
                     songs = Platform.Current.GetDirectoriesBasic(@"MODs/" + Setting.Current.MOD.ToString() + "/Music/" + category, true, true);                   
                 }

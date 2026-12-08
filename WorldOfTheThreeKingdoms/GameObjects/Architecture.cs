@@ -1,21 +1,23 @@
 ﻿using GameGlobal;
+using GameManager;
 using GameObjects.Animations;
 using GameObjects.ArchitectureDetail;
+using GameObjects.Conditions;
 using GameObjects.FactionDetail;
 using GameObjects.Influences;
 using GameObjects.MapDetail;
 using GameObjects.PersonDetail;
 using GameObjects.TroopDetail;
-using GameObjects.Conditions;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Runtime.Serialization;
-using GameManager;
+using System.Text;
 
 namespace GameObjects
 {
@@ -479,8 +481,17 @@ namespace GameObjects
         public ArchitectureList AIBattlingArchitectures { get; set; }
         [DataMember]
         public int MayorOnDutyDays {get;set;}
-
-       // public OngoingBattle Battle { get; set; }
+        public float CommandTrainingFacilityRate { get; set; }
+        public float StrengthTrainingFacilityRate { get; set; }
+        public float IntelligenceTrainingFacilityRate { get; set; }
+        public float PoliticsTrainingFacilityRate { get; set; }
+        public float GlamourTrainingFacilityRate { get; set; }
+        public float InfantryTrainingFacilityRate { get; set; }
+        public float CavalryTrainingFacilityRate { get; set; }
+        public float BowmanTrainingFacilityRate { get; set; }
+        public float NavalTrainingFacilityRate { get; set; }
+        public float SiegeTrainingFacilityRate { get; set; }
+        // public OngoingBattle Battle { get; set; }
 
         private String oldFactionName = "";
         [DataMember]
@@ -3239,12 +3250,12 @@ namespace GameObjects
                             && ((siege && current.Type == MilitaryType.器械) || (!siege && current.Type != MilitaryType.器械))
                             && current.CreateAvail(this))
                         {
-                            list2.Add(current);
+                            list2.Add(current, true);
                             list.Add(current, weight);
                         }
                         if (current.CreateAvail(this))
                         {
-                            allMilitaries2.Add(current);
+                            allMilitaries2.Add(current, true); 
                             allMilitaries.Add(current, weight);
                         }
                         /*if ((((this.ValueWater == (current.Type == MilitaryType.水军)) || (!water && GameObject.Chance(20))) && current.CreateAvail(this)) && (current.ID != 29))
@@ -3276,7 +3287,7 @@ namespace GameObjects
                             && ((siege && current.Type == MilitaryType.器械) || (!siege && current.Type != MilitaryType.器械))
                             && current.CreateAvail(this))
                         {
-                            list2.Add(current);
+                            list2.Add(current, true);
                             if (list.ContainsKey(current))
                             {
                                 list[current] *= weight;
@@ -3288,7 +3299,7 @@ namespace GameObjects
                         }
                         if (current.CreateAvail(this))
                         {
-                            allMilitaries2.Add(current);
+                            allMilitaries2.Add(current, true);
                             if (allMilitaries.ContainsKey(current))
                             {
                                 allMilitaries[current] *= weight;
@@ -3932,7 +3943,16 @@ namespace GameObjects
                 {
                     if (this.FacilityEnabled || facility.MaintenanceCost <= 0)
                     {
-                        facility.Influences.ApplyInfluence(this, Applier.Facility, facility.ID);
+                        try
+                        {
+                            facility.Influences.ApplyInfluence(this, Applier.Facility, facility.ID);
+                        }
+                        catch (Exception)
+                        {
+#if DEBUG
+                            Debug.WriteLine($"警告: 设施- ID:{facility.ID} 不存在");
+#endif
+                        }
                     }
                 }
             }
@@ -4880,7 +4900,7 @@ namespace GameObjects
         {
             bool isAI = !Session.Current.Scenario.IsPlayer(this.BelongedFaction);
             PersonGenerateParam param = new PersonGenerateParam(this, this.BelongedFaction.Leader, true, preferredType, isAI);
-            Treasure r = Treasure.createTreasure(param,isAI);
+            Treasure r = Treasure.CreateTreasure(param,isAI);
             this.ZhiBao(r);
             this.DecreaseFund(preferredType.CostFund);
             this.BelongedFaction.YearOfficialLimit++;
@@ -5075,7 +5095,7 @@ namespace GameObjects
                 }
                 foreach (Military military in this.Militaries)
                 {
-                    faction.AddMilitary(military);
+                    faction.AddMilitary(military);                    
                 }
                 foreach (Routeway routeway in this.Routeways)
                 {
@@ -5588,10 +5608,11 @@ namespace GameObjects
             {
                 Routeway routeway = new Routeway();
                 routeway.ID = Session.Current.Scenario.Routeways.GetFreeGameObjectID();
-                Session.Current.Scenario.Routeways.AddRoutewayWithEvent(routeway);
+                
                 this.BelongedFaction.AddRouteway(routeway);
                 routeway.StartArchitecture = this;
                 this.Routeways.Add(routeway);
+                Session.Current.Scenario.Routeways.AddRoutewayWithEvent(routeway);
                 routeway.Extend(p);
                 ArchitectureList routewayArchitecturesByPosition = Session.Current.Scenario.GetRoutewayArchitecturesByPosition(routeway, p);
                 if (routewayArchitecturesByPosition.Count > 0)
@@ -5617,17 +5638,18 @@ namespace GameObjects
             int num2;
             Routeway routeway = new Routeway();
             routeway.ID = Session.Current.Scenario.Routeways.GetFreeGameObjectID();
+            routeway.StartArchitecture = this;
+            Session.Current.Scenario.Routeways.AddRoutewayWithEvent(routeway);
             if (Session.GlobalVariables.LiangdaoXitong)
-            {
-                Session.Current.Scenario.Routeways.AddRoutewayWithEvent(routeway);
+            {                
                 this.BelongedFaction.AddRouteway(routeway);
             }
             else
             {
                 routeway.BelongedFaction = this.BelongedFaction;
-            }
-            routeway.StartArchitecture = this;
+            }           
             this.Routeways.Add(routeway);
+            Session.Current.Scenario.Routeways.Add(routeway);
             GameArea routewayStartPoints = this.GetRoutewayStartPoints();
             int num = 0;
             for (num2 = 0; num2 < pointlist.Count; num2++)
@@ -5673,10 +5695,10 @@ namespace GameObjects
         public void checkEvent()
         {
             GameObjectList list = Session.Current.Scenario.AllEvents.GetList();
-            list.PropertyName = "ID";
-            list.SmallToBig = true;
-            list.IsNumber = true;
-            list.ReSort();
+            //list.PropertyName = "ID";
+            //list.SmallToBig = true;
+            //list.IsNumber = true;
+            //list.ReSort();
 
             foreach (Event e in list)
             {
@@ -7606,17 +7628,59 @@ namespace GameObjects
             return this.ChangeCapitalArchitectureList;
         }
 
-        public void GetClosestArchitectures()
+        public void GetClosestArchitectures() //广度优先搜索（BFS）两层遍历
         {
+            if (this.ClosestArchitectures != null && this.ClosestArchitectures.Count == 0) return;
+
             this.ClosestArchitectures = new ArchitectureList();
-            foreach (Architecture architecture in Session.Current.Scenario.Architectures)
+            var seenIds = new HashSet<int> { this.ID }; // 排除自身
+
+            // 使用队列进行BFS两层遍历
+            var queue = new Queue<Architecture>();
+            // 第一层：直接链接
+            AddToQueueAndList(this.AILandLinks, queue, seenIds);
+
+            if (this.AIWaterLinks.Count > 0)
             {
-                if (architecture != this)
+                AddToQueueAndList(this.AIWaterLinks, queue, seenIds);
+            }
+            // 链接（广度优先）
+            int currentLevelCount = queue.Count;
+            int level = 1;
+            const int MAX_LEVEL = 2; // 只到第二层
+
+            while (queue.Count > 0 && level < MAX_LEVEL)
+            {
+                for (int i = 0; i < currentLevelCount; i++)
+                {
+                    var architecture = queue.Dequeue();
+
+                    AddToQueueAndList(architecture.AILandLinks, queue, seenIds);
+
+                    if (architecture.AIWaterLinks.Count > 0)
+                    {
+                        AddToQueueAndList(architecture.AIWaterLinks, queue, seenIds);
+                    }
+                }
+
+                level++;
+                currentLevelCount = queue.Count;
+            }
+        }
+
+        private void AddToQueueAndList(GameObjectList gameObjects, Queue<Architecture> queue, HashSet<int> seenIds)
+        {
+            foreach (var obj in gameObjects)
+            {
+                var architecture = obj as Architecture;
+                if (architecture == null) continue;
+
+                if (seenIds.Add(architecture.ID))
                 {
                     this.ClosestArchitectures.Add(architecture);
+                    queue.Enqueue(architecture);
                 }
             }
-            this.QuickSortArchitecturesDistance(this.ClosestArchitectures, 0, this.ClosestArchitectures.Count - 1);
         }
 
         public ArchitectureList GetClosestArchitectures(int count, double maxDistance)
@@ -7624,6 +7688,10 @@ namespace GameObjects
             if (this.ClosestArchitectures == null)
             {
                 this.GetClosestArchitectures();
+            }
+            if (this.ClosestArchitectures.Count == 0)
+            {
+                this.ClosestArchitectures = this.AILandLinks;
             }
             ArchitectureList list = new ArchitectureList();
             if (count > this.ClosestArchitectures.Count)
@@ -10003,7 +10071,7 @@ namespace GameObjects
 
         public bool IsSelfFoodEnough(LinkNode node, Routeway routeway)
         {
-            //if (routeway.LastPoint != null)   //临时加上，避免跳出
+            if (routeway.LastPoint != null)   //临时加上，避免跳出
             {
                 switch (node.Kind)
                 {
@@ -11155,7 +11223,7 @@ namespace GameObjects
                     else if (this.InformationAvail())
                     {
                         Routeway routeway = this.GetRouteway(wayToTarget, true);
-                        if ((routeway != null) && ((routeway.LastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) <= this.Fund))
+                        if ((routeway != null && routeway.LastPoint != null) && ((routeway.LastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) <= this.Fund))
                         {
                             double foodRateBySeason = Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.GetSeason(routeway.Length));
                             if (((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.IsSelfFoodEnoughForOffensive(wayToTarget, routeway))
@@ -11514,18 +11582,91 @@ namespace GameObjects
 
         private void QuickSortArchitecturesDistance(ArchitectureList List, int begin, int end)
         {
+            //if (begin < end)
+            //{
+            //    int num = this.QuickSortPartitionArchitecturesDistance(List, begin, end);
+            //    if (begin < (num - 1))
+            //    {
+            //        this.QuickSortArchitecturesDistance(List, begin, num - 1);
+            //    }
+            //    if ((num + 1) < end)
+            //    {
+            //        this.QuickSortArchitecturesDistance(List, num + 1, end);
+            //    }
+            //}
+            if (begin >= end) return;
+
+            // 预先计算所有距离并缓存
+            int[] distances = new int[List.Count];
+            for (int i = begin; i <= end; i++)
+            {
+                distances[i] = Session.Current.Scenario.GetSimpleDistance(
+                    (List[i] as Architecture).Position,
+                    this.Position
+                );
+            }
+
+            QuickSortArchitecturesDistanceWithCache(List, distances, begin, end);
+        }
+        private void QuickSortArchitecturesDistanceWithCache(ArchitectureList list, int[] distances, int begin, int end)
+        {
             if (begin < end)
             {
-                int num = this.QuickSortPartitionArchitecturesDistance(List, begin, end);
-                if (begin < (num - 1))
+                int pivotIndex = PartitionWithCache(list, distances, begin, end);
+
+                // 使用尾递归优化
+                if (pivotIndex - 1 - begin < end - (pivotIndex + 1))
                 {
-                    this.QuickSortArchitecturesDistance(List, begin, num - 1);
+                    QuickSortArchitecturesDistanceWithCache(list, distances, begin, pivotIndex - 1);
+                    QuickSortArchitecturesDistanceWithCache(list, distances, pivotIndex + 1, end);
                 }
-                if ((num + 1) < end)
+                else
                 {
-                    this.QuickSortArchitecturesDistance(List, num + 1, end);
+                    QuickSortArchitecturesDistanceWithCache(list, distances, pivotIndex + 1, end);
+                    QuickSortArchitecturesDistanceWithCache(list, distances, begin, pivotIndex - 1);
                 }
             }
+        }
+
+        private int PartitionWithCache(ArchitectureList list, int[] distances, int begin, int end)
+        {
+            // 三数取中法选择枢轴，避免最坏情况
+            int mid = begin + (end - begin) / 2;
+            if (distances[mid] < distances[begin])
+                SwapWithDistance(list, distances, begin, mid);
+            if (distances[end] < distances[begin])
+                SwapWithDistance(list, distances, begin, end);
+            if (distances[mid] < distances[end])
+                SwapWithDistance(list, distances, mid, end);
+
+            int pivotDistance = distances[end];
+            int i = begin - 1;
+
+            for (int j = begin; j < end; j++)
+            {
+                if (distances[j] <= pivotDistance)
+                {
+                    i++;
+                    if (i != j)
+                        SwapWithDistance(list, distances, i, j);
+                }
+            }
+
+            SwapWithDistance(list, distances, i + 1, end);
+            return i + 1;
+        }
+
+        private void SwapWithDistance(ArchitectureList list, int[] distances, int i, int j)
+        {
+            // 交换列表元素
+            GameObject temp = list[i];
+            list[i] = list[j];
+            list[j] = temp;
+
+            // 同时交换距离缓存
+            int tempDist = distances[i];
+            distances[i] = distances[j];
+            distances[j] = tempDist;
         }
 
         private int QuickSortPartitionArchitecturesDistance(ArchitectureList List, int begin, int end)
@@ -12143,141 +12284,46 @@ namespace GameObjects
             this.PlanFacilityKind = null;
             this.PlanFacilityKindID = -1;
             this.SuspendTroopTransfer = 0;
-            if ((faction != null) && Session.Current.Scenario.IsPlayer(faction))
+
+            if (faction != null && Session.Current.Scenario.IsPlayer(faction))
             {
                 this.AutoHiring = true;
                 this.AutoRewarding = true;
-
             }
+
             if (this.BelongedFaction != null && this.BelongedFaction != faction)
             {
-                this.ClearFundPacks();
+                ClearFundPacks();
                 this.ClearFoodPacks();
                 this.ClearRouteways();
                 this.ReleaseAllCaptive();
                 this.PurifyFactionInfluences();
+
                 if (this.BelongedSection != null)
                 {
                     this.BelongedSection.RemoveArchitecture(this);
                 }
                 this.DefensiveLegion = null;
-                if (this == this.BelongedFaction.Capital || this.BelongedFaction.ArchitectureCount <= 1)
+
+                bool factionBeingDestroyed =
+                    this == this.BelongedFaction.Capital || this.BelongedFaction.ArchitectureCount <= 1;
+
+                if (factionBeingDestroyed)
                 {
-                    Person leader = this.BelongedFaction.Leader;
-                    while (this.Persons.Count > 0)
-                    {
-                        Person person2 = this.Persons[0] as Person;
-
-                        Session.Current.Scenario.YearTable.addBecomeNoFactionDueToDestructionEntry(Session.Current.Scenario.Date, person2, this.BelongedFaction);
-                        person2.Status = PersonStatus.NoFaction;
-                        person2.LocationArchitecture = this;
-                        if (leader == person2)
-                        {
-                            person2.Reputation = (int)(person2.Reputation * 0.6);
-                        }
-                        else
-                        {
-                            person2.Reputation = (int)(person2.Reputation * 0.95);
-                        }
-
-                        int hateDays = (int)((Math.Pow(5, person2.PersonalLoyalty - 2) * 10 + GameObject.Random(20) - 30) * Session.GlobalVariables.ProhibitFactionAgainstDestroyer);
-                        if (hateDays > 0)
-                        {
-                            if (person2.ProhibitedFactionID.ContainsKey(faction.ID))
-                            {
-                                person2.ProhibitedFactionID[faction.ID] += hateDays;
-                            }
-                            else
-                            {
-                                person2.ProhibitedFactionID.Add(faction.ID, hateDays);
-                            }
-                        }
-                    }
-                    //this.Persons.Clear();
-                    while (this.MovingPersons.Count > 0)
-                    {
-                        Person person2 = this.MovingPersons[0] as Person;
-                        Session.Current.Scenario.YearTable.addBecomeNoFactionDueToDestructionEntry(Session.Current.Scenario.Date, person2, this.BelongedFaction);
-                        person2.OutsideTask = OutsideTaskKind.无;
-                        person2.TaskDays = 0;
-                        person2.Status = PersonStatus.NoFactionMoving;
-
-                        person2.LocationArchitecture = this;
-                        person2.TargetArchitecture = null;
-
-                        if (leader == person2)
-                        {
-                            person2.Reputation = (int)(person2.Reputation * 0.6);
-                        }
-                        else
-                        {
-                            person2.Reputation = (int)(person2.Reputation * 0.95);
-                        }
-
-                        int hateDays = (int)(Math.Pow(5, person2.PersonalLoyalty - 2) * 10 + GameObject.Random(20) - 10);
-                        if (hateDays > 0)
-                        {
-                            if (person2.ProhibitedFactionID.ContainsKey(faction.ID))
-                            {
-                                person2.ProhibitedFactionID[faction.ID] += hateDays;
-                            }
-                            else
-                            {
-                                person2.ProhibitedFactionID.Add(faction.ID, hateDays);
-                            }
-                        }
-                    }
-
-                    //if ((leader.LocationTroop == null) || leader.IsCaptive)
-                    {
-                        TroopList list = new TroopList();
-                        foreach (Troop troop in this.BelongedFaction.Troops)
-                        {
-                            list.Add(troop);
-                        }
-                        foreach (Troop troop in list)
-                        {
-                            troop.FactionDestroy();
-                        }
-                        if (faction != null)
-                        {
-                            faction.CheckLeaderDeath(leader);
-                        }
-                        this.BelongedFaction.Destroy();
-
-                    }
-                    this.BelongedFaction.Capital = null;
+                    DestroyFactionAtArchitecture(faction);
                 }
                 else
                 {
-                    while (this.Persons.Count > 0)
-                    {
-                        if ((this.Persons[0] as Person).LocationArchitecture != null)
-                        {
-                            (this.Persons[0] as Person).MoveToArchitecture(this.BelongedFaction.Capital, this.Position);
-                        }
-                    }
-                    while (this.MovingPersons.Count > 0)
-                    {
-                        if ((this.MovingPersons[0] as Person).LocationArchitecture != null)
-                        {
-                            (this.MovingPersons[0] as Person).MoveToArchitecture(this.BelongedFaction.Capital, this.Position);
-                        }
-                    }
-                    foreach (Military m in this.BelongedFaction.TransferingMilitaries.GetList())
-                    {
-                        if (m.TargetArchitecture == this)
-                        {
-                            this.TransferMilitary(m, this.BelongedFaction.Capital);
-                        }
-                    }
+                    MigrateFactionAssetsToCapital();
                 }
+
                 if (this.BelongedFaction != null)
                 {
                     this.BelongedFaction.RemoveArchitectureMilitaries(this);
                     this.BelongedFaction.RemoveArchitectureKnownData(this);
                     this.BelongedFaction.RemoveArchitecture(this);
                 }
+
                 if (faction != null)
                 {
                     faction.AddArchitecture(this);
@@ -12296,26 +12342,207 @@ namespace GameObjects
                 faction.AddArchitectureMilitaries(this);
             }
 
-            if (faction != null)
-            {
-                //this.jianzhuqizi.qizidezi.Text = faction.ToString().Substring(0, 1);
-            }
+            RefreshScenarioViews();
 
-            foreach (Architecture architecture in Session.Current.Scenario.Architectures)
-            {
-                architecture.RefreshViewArea();
-            }
-            foreach (Troop troop in Session.Current.Scenario.Troops)
-            {
-                troop.RefreshViewArchitectureRelatedArea();
-            }
             this.AIBattlingArchitectures.Clear();
-            foreach (LinkNode i in this.AIAllLinkNodes.Values)
+
+            var linkNodes = this.AIAllLinkNodes.Values.ToList();
+            foreach (LinkNode i in linkNodes)
             {
                 i.A.CheckIsFrontLine();
             }
             this.CheckIsFrontLine();
-            ExtensionInterface.call("ArchitectureResetFaction", new Object[] { Session.Current.Scenario, this, oldFaction });
+
+            ExtensionInterface.call("ArchitectureResetFaction",
+                new Object[] { Session.Current.Scenario, this, oldFaction });
+        }
+
+        /// <summary>
+        /// 派系被灭（首都或最后一城）：人员变无派系、部队解散、派系销毁
+        /// </summary>
+        private void DestroyFactionAtArchitecture(Faction faction)
+        {
+            Faction belongedFaction = this.BelongedFaction;
+            Person leader = belongedFaction.Leader;
+
+            // 1. 城内人员 -> NoFaction
+            //    原 while 依赖 setter 内部把 person 移出 Persons，
+            //    这里显式 RemoveAt(0) 保证一定会推进，不会死循环
+            while (this.Persons.Count > 0)
+            {
+                Person person2 = this.Persons[0] as Person;
+                if (person2 == null)
+                {
+                    this.Persons.RemoveAt(0);
+                    continue;
+                }
+
+                Session.Current.Scenario.YearTable.addBecomeNoFactionDueToDestructionEntry(
+                    Session.Current.Scenario.Date, person2, belongedFaction);
+
+                person2.Status = PersonStatus.NoFaction;
+                person2.LocationArchitecture = this;
+                person2.Reputation = (int)(person2.Reputation * (leader == person2 ? 0.6 : 0.95));
+
+                if (faction != null)
+                {
+                    ApplyHate(faction.ID, person2, extra: -30);
+                }
+
+                if (this.Persons.Count > 0 && this.Persons[0] == person2)
+                {
+                    this.Persons.RemoveAt(0);
+                }
+            }
+
+            // 2. 移动中人员 -> NoFactionMoving
+            while (this.MovingPersons.Count > 0)
+            {
+                Person person2 = this.MovingPersons[0] as Person;
+                if (person2 == null)
+                {
+                    this.MovingPersons.RemoveAt(0);
+                    continue;
+                }
+
+                Session.Current.Scenario.YearTable.addBecomeNoFactionDueToDestructionEntry(
+                    Session.Current.Scenario.Date, person2, belongedFaction);
+
+                person2.OutsideTask = OutsideTaskKind.无;
+                person2.TaskDays = 0;
+                person2.Status = PersonStatus.NoFactionMoving;
+                person2.LocationArchitecture = this;
+                person2.TargetArchitecture = null;
+                person2.Reputation = (int)(person2.Reputation * (leader == person2 ? 0.6 : 0.95));
+
+                if (faction != null)
+                {
+                    ApplyHate(faction.ID, person2, extra: -10);
+                }
+
+                if (this.MovingPersons.Count > 0 && this.MovingPersons[0] == person2)
+                {
+                    this.MovingPersons.RemoveAt(0);
+                }
+            }
+
+            // 3. 部队解散（先快照到 TroopList，FactionDestroy 会改原集合）
+            TroopList list = new TroopList();
+            foreach (Troop troop in belongedFaction.Troops)
+            {
+                list.Add(troop);
+            }
+            foreach (Troop troop in list)
+            {
+                troop.FactionDestroy();
+            }
+
+            if (faction != null)
+            {
+                faction.CheckLeaderDeath(leader);
+            }
+            belongedFaction.Destroy();
+            belongedFaction.Capital = null;
+        }
+
+        /// <summary>
+        /// 派系未灭：人员/部队迁往首都
+        /// </summary>
+        private void MigrateFactionAssetsToCapital()
+        {
+            Faction belongedFaction = this.BelongedFaction;
+            Architecture capital = belongedFaction.Capital;
+
+            // 1. 城内人员
+            while (this.Persons.Count > 0)
+            {
+                Person person = this.Persons[0] as Person;
+                if (person == null)
+                {
+                    this.Persons.RemoveAt(0);
+                    continue;
+                }
+
+                if (person.LocationArchitecture != null)
+                {
+                    person.MoveToArchitecture(capital, this.Position);
+                }
+
+                // 防止死循环：LocationArchitecture == null 时 Move 不会被调用
+                if (this.Persons.Count > 0 && this.Persons[0] == person)
+                {
+                    this.Persons.RemoveAt(0);
+                }
+            }
+
+            // 2. 移动中人员
+            while (this.MovingPersons.Count > 0)
+            {
+                Person person = this.MovingPersons[0] as Person;
+                if (person == null)
+                {
+                    this.MovingPersons.RemoveAt(0);
+                    continue;
+                }
+
+                if (person.LocationArchitecture != null)
+                {
+                    person.MoveToArchitecture(capital, this.Position);
+                }
+
+                if (this.MovingPersons.Count > 0 && this.MovingPersons[0] == person)
+                {
+                    this.MovingPersons.RemoveAt(0);
+                }
+            }
+
+            // 3. 转移中的部队改道首都
+            //    GetList() 返回的可能是内部列表引用或快照——若返回引用，
+            //    TransferMilitary 内部再改 TransferingMilitaries 就会触发异常，
+            //    所以这里再 ToList() 一次确保快照
+            var transfering = belongedFaction.TransferingMilitaries.GetList();
+            foreach (Military m in transfering)
+            {
+                if (m.TargetArchitecture == this)
+                {
+                    this.TransferMilitary(m, capital);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 两处仇恨计算收敛到这里（仅 extra 不同：城内 -30 / 移动中 -10）
+        /// </summary>
+        private static void ApplyHate(int factionId, Person person, int extra)
+        {
+            int hateDays = (int)((Math.Pow(5, person.PersonalLoyalty - 2) * 10
+                + GameObject.Random(20) + extra)
+                * Session.GlobalVariables.ProhibitFactionAgainstDestroyer);
+
+            if (hateDays <= 0) return;
+
+            if (person.ProhibitedFactionID.ContainsKey(factionId))
+                person.ProhibitedFactionID[factionId] += hateDays;
+            else
+                person.ProhibitedFactionID.Add(factionId, hateDays);
+        }
+
+        /// <summary>
+        /// 场景视图刷新，全部先快照
+        /// </summary>
+        private static void RefreshScenarioViews()
+        {
+            var architectures = Session.Current.Scenario.Architectures.GetList();
+            foreach (Architecture architecture in architectures)
+            {
+                architecture.RefreshViewArea();
+            }
+
+            var troops = Session.Current.Scenario.Troops.GetList();
+            foreach (Troop troop in troops)
+            {
+                troop.RefreshViewArchitectureRelatedArea();
+            }
         }
 
         private void ReSortAllWeighingList(PersonList zhenzaiPersons, PersonList agriculturePersons, PersonList commercePersons,
@@ -15371,11 +15598,11 @@ namespace GameObjects
                 {
                     this.mayor = Session.Current.Scenario.Persons.GetGameObject(this.MayorID)as Person ;
                 }
-
+                //if(this.mayor.Status != PersonStatus.Normal && this.mayor.LocationArchitecture != this)
                 if (this.mayor != null && this.BelongedFaction != null &&
-                    (this.mayor == this.BelongedFaction .Leader || !this.mayor.Alive || !this.mayor.Available
+                    (this.mayor == this.BelongedFaction.Leader || !this.mayor.Alive || !this.mayor.Available
                     || this.mayor.BelongedFaction != this.BelongedFaction
-                    || this.mayor.BelongedFaction == null || (this.mayor.LocationArchitecture != this && this.mayor.BelongedTroop == null )))
+                    || this.mayor.BelongedFaction == null || (this.mayor.LocationArchitecture != this && this.mayor.LocationTroop == null )))
                 {
                     this.Mayor = null;
                 }

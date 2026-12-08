@@ -19,7 +19,7 @@ using Android.Support.V4.App;
 
 namespace WorldOfTheThreeKingdoms.Android
 {
-    [Activity(Label = "ÖĞÈAÈı‡øÖ¾"
+    [Activity(Label = "ä¸­è¯ä¸‰åœ‹å¿—"
         , MainLauncher = true
         , Icon = "@drawable/icon"
         , Theme = "@android:style/Theme.NoTitleBar" //Translucent" //NoTitleBar "@style/Theme.Splash"
@@ -76,7 +76,7 @@ namespace WorldOfTheThreeKingdoms.Android
                 ActivityCompat.RequestPermissions(this, new System.String[]{
                     Manifest.Permission.WriteExternalStorage,
                     Manifest.Permission.ReadExternalStorage}, 0);
-                Platform.Sleep(5000);
+                Platform.Sleep(1000);
             }                     
         }
         public void SetFullScreen()
@@ -113,7 +113,7 @@ namespace WorldOfTheThreeKingdoms.Android
             }
             catch (System.Exception ex)
             {
-                WebTools.TakeWarnMsg("ÓÎÏ·ÔİÍ£´¦ÀíÊ§°Ü:" + "Activity1.OnPause", "Activity1.OnPause:", ex);
+                WebTools.TakeWarnMsg("æ¸¸æˆæš‚åœå¤„ç†å¤±è´¥:" + "Activity1.OnPause", "Activity1.OnPause:", ex);
             }
         }
 

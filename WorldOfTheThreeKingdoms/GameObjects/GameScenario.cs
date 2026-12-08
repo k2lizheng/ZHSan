@@ -1,4 +1,5 @@
 using GameGlobal;
+using GameManager;
 using GameObjects.Animations;
 using GameObjects.ArchitectureDetail;
 using GameObjects.ArchitectureDetail.EventEffect;
@@ -10,15 +11,16 @@ using GameObjects.PersonDetail;
 using GameObjects.TroopDetail;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Platforms;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.Serialization;
-using System.Linq;
+using System.Threading.Tasks;
 using Tools;
-using GameManager;
-using Platforms;
 using WorldOfTheThreeKingdoms.GameScreens;
 
 namespace GameObjects
@@ -278,6 +280,8 @@ namespace GameObjects
 
             emptyPersonList = new PersonList();
             emptyCaptiveList = new CaptiveList();
+            Captives = new CaptiveList();
+            AvailablePersons = new PersonList();
 
             pathCache = new Dictionary<PathCacheKey, List<Point>>();
 
@@ -593,41 +597,45 @@ namespace GameObjects
         [DataMember]
         public CaptiveList captiveData = new CaptiveList();
 
-        public CaptiveList Captives
-        {
-            get
-            {
-                CaptiveList result = new CaptiveList();
-                foreach (Person i in this.Persons)
-                {
-                    if (i.Status == PersonStatus.Captive)
-                    {
-                        if (i.BelongedCaptive == null)
-                        {
-                            continue;
-                        }
-                        result.Add(i.BelongedCaptive);
-                    }
-                }
-                return result;
-            }
-        }
+        public CaptiveList Captives { get; set; }
 
-        public PersonList AvailablePersons
-        {
-            get
-            {
-                PersonList result = new PersonList();
-                foreach (Person i in this.Persons)
-                {
-                    if (i.Status != PersonStatus.None && i.Alive && i.Available)
-                    {
-                        result.Add(i);
-                    }
-                }
-                return result;
-            }
-        }
+        //public CaptiveList Captives
+        //{
+        //    get
+        //    {
+        //        CaptiveList result = new CaptiveList();
+        //        foreach (Person i in this.Persons)
+        //        {
+        //            if (i.Status == PersonStatus.Captive)
+        //            {
+        //                if (i.BelongedCaptive == null)
+        //                {
+        //                    continue;
+        //                }
+        //                result.Add(i.BelongedCaptive);
+        //            }
+        //        }
+        //        return result;
+        //    }
+        //}
+
+        public PersonList AvailablePersons { get; set; }
+
+        //public PersonList AvailablePersons
+        //{
+        //    get
+        //    {
+        //        PersonList result = new PersonList();
+        //        foreach (Person i in this.Persons)
+        //        {
+        //            if (i.Status != PersonStatus.None && i.Alive && i.Available)
+        //            {
+        //                result.Add(i);
+        //            }
+        //        }
+        //        return result;
+        //    }
+        //}
 
         public PersonList DeadPersons
         {
@@ -820,7 +828,7 @@ namespace GameObjects
                             Session.MainGame.mainGameScreen.xianshishijiantupian(person, person.LocationArchitecture.Name, TextMessageKind.PersonJoin, "PersonJoin", "", "", f.Name, false);
                         }
                     }
-                    this.AvailablePersons.Add(person);
+                    //this.AvailablePersons.Add(person);
                     if (joinToPerson.BelongedFactionWithPrincess != null) { 
                         Session.MainGame.mainGameScreen.haizizhangdachengren(joinToPerson, person, false);
                     }
@@ -960,7 +968,7 @@ namespace GameObjects
         public void ApplyEvents()
         {
             Dictionary<Event, Architecture> events = this.EventsToApply;
-            foreach (KeyValuePair<Event, Architecture> i in events)
+            foreach (KeyValuePair<Event, Architecture> i in events.ToList())
             {
                 i.Key.DoApplyEvent(i.Value);
                 i.Key.happened = true;
@@ -1330,7 +1338,16 @@ namespace GameObjects
             this.ClearPersonWorkCache();*/
 
             //clearupRepeatedOfficers();
-
+            var availablePersons = this.AvailablePersons.GetList();
+            foreach (Person person in availablePersons)
+            {
+                person.UpdateDailyFactors();
+            }
+            // 并行更新重置缓存的五维带经验能力
+            //Parallel.ForEach(availablePersons.Cast<Person>(), person =>
+            //{
+            //    person.UpdateDailyFactors();
+            //});
             this.Troops.FinalizeQueue();
             this.Factions.BuildQueue(false);
 
@@ -1351,20 +1368,23 @@ namespace GameObjects
             }
             //this.GameProgressCaution.Text = "运行势力";
             //this.OngoingBattleDayEvent();
-
-            foreach (Faction faction in this.Factions.GetRandomList())
+            var factions = this.Factions.GetRandomList();
+            foreach (Faction faction in factions)
             {
                 faction.DayEvent();
             }
-            foreach (Architecture architecture in this.Architectures.GetRandomList())
+            var architectures = this.Architectures.GetRandomList();
+            foreach (Architecture architecture in architectures)
             {
                 architecture.DayEvent();
             }
-            foreach (Routeway routeway in this.Routeways.GetRandomList())
+            var routeways = this.Routeways.GetRandomList();
+            foreach (Routeway routeway in routeways)
             {
                 routeway.DayEvent();
             }
-            foreach (Legion legion in this.Legions.GetRandomList())
+            var legions = this.Legions.GetRandomList();
+            foreach (Legion legion in legions)
             {
                 legion.DayEvent();
                 if (legion.Troops.Count == 0)
@@ -1374,7 +1394,8 @@ namespace GameObjects
                 }
             }
             //this.GameProgressCaution.Text = "运行军队";
-            foreach (Troop troop in this.Troops.GetRandomList())
+            var troops = this.Troops.GetRandomList();
+            foreach (Troop troop in troops)
             {
                 if (troop.BelongedFaction == null)
                 {
@@ -1390,12 +1411,14 @@ namespace GameObjects
 
 
             //this.GameProgressCaution.Text = "运行人物";
-            foreach (Person person in this.AvailablePersons.GetList())
+            //foreach (Person person in this.AvailablePersons.GetList())
+            //{
+            //    person.PreDayEvent();
+            //}
+            availablePersons = this.AvailablePersons.GetRandomList();
+            foreach (Person person in availablePersons)
             {
                 person.PreDayEvent();
-            }
-            foreach (Person person in this.AvailablePersons.GetRandomList())
-            {
                 person.DayEvent();
             }
             this.AdjustGlobalPersonRelation();
@@ -1486,7 +1509,28 @@ namespace GameObjects
             }
         }
 
+        private List<Title> _learnableTitlesCache;
 
+        public List<Title> GetLearnableTitles()
+        {
+            if (_learnableTitlesCache != null)
+            {
+                return _learnableTitlesCache;
+            }
+
+            _learnableTitlesCache = new List<Title>();
+            foreach (Title t in this.GameCommonData.AllTitles.Titles.Values)
+            {
+                if (!string.IsNullOrEmpty(t.ConditionTableString)
+                    && Array.IndexOf(t.ConditionTableString.Split(
+                           new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries), "900") >= 0)
+                {
+                    continue;
+                }
+                _learnableTitlesCache.Add(t);
+            }
+            return _learnableTitlesCache;
+        }
         private static Person courier = null;
         private void titleDayEvent()
         {
@@ -1494,7 +1538,7 @@ namespace GameObjects
             {
                 courier = (Person)this.Persons.GetGameObject(7200);
             }
-            foreach (Title t in this.GameCommonData.AllTitles.Titles.Values)
+            foreach (Title t in GetLearnableTitles()) //foreach (Title t in this.GameCommonData.AllTitles.Titles.Values)
             {
                 if (t.AutoLearn > 0 && GameObject.Random(t.AutoLearn) == 0)
                 {
@@ -1613,15 +1657,16 @@ namespace GameObjects
         public void DayStartingEvent()
         {
             this.Factions.SetControlling(false);
-            
+
             foreach (Troop troop in this.Troops.GetList())
             {
                 if (troop.BelongedFaction == null || troop.BelongedLegion == null || !troop.BelongedLegion.Troops.HasGameObject(troop))
                 {
                     troop.AI();
-                }             
+                }
             }
             this.Troops.BuildQueue();
+
             foreach (Architecture architecture in this.Architectures.GetList())
             {
                 architecture.HireFinished = false;
@@ -1629,8 +1674,16 @@ namespace GameObjects
                 architecture.TodayPersonArriveNote = false;
 
             }
+            //Architecture操作通常是独立的，可以直接并行
+            //var architectures = this.Architectures.GetList().Cast<Architecture>(); ;
+            //Parallel.ForEach(architectures, architecture =>
+            //{
+            //    // 确认这些属性是否只被当前线程访问
+            //    architecture.HireFinished = false;
+            //    architecture.HasManualHire = false;
+            //    architecture.TodayPersonArriveNote = false;
+            //});
         }
-
         public void FireDayEvent()
         {
             List<Point> list = new List<Point>();
@@ -2464,7 +2517,7 @@ namespace GameObjects
 
         private void InitializeCaptiveData()
         {
-            foreach (Captive captive in this.Captives)
+            foreach (Captive captive in this.Captives.GetList())
             {
                 if (captive.CaptiveFactionID >= 0)
                 {
@@ -2473,7 +2526,7 @@ namespace GameObjects
                 if (captive.RansomArchitectureID >= 0)
                 {
                     captive.RansomArchitecture = this.Architectures.GetGameObject(captive.RansomArchitectureID) as Architecture;
-                }
+                }               
             }
         }
 
@@ -3023,6 +3076,9 @@ namespace GameObjects
                 if (person.Available && person.Alive)
                 {
                     this.AvailablePersons.Add(person);  //已出场武将
+                    person.LocationArchitecture = person.LocationArchitecture
+                        ?? (Session.Current.Scenario.Architectures.GetGameObject(person.AvailableLocation) as Architecture
+                        ?? this.Architectures.GetRandomObject() as Architecture);
                 }
             }
             
@@ -3260,7 +3316,8 @@ namespace GameObjects
                     {
                         captive.CaptivePerson.SetBelongedCaptive(captive, PersonStatus.Captive);
 
-                        captive.CaptivePerson.Status = PersonStatus.Captive;
+                        //captive.CaptivePerson.Status = PersonStatus.Captive;
+                        //this.Captives.Add(captive);
                     }
 
                 }
@@ -3277,14 +3334,23 @@ namespace GameObjects
                     errorMsg.Add("编队ID" + military.ID + "：兵种ID" + military.KindID + "不存在");
                     continue;
                 }
-                foreach (Person p in this.Persons)
+                if (military.RecruitmentPersonID >= 0)
                 {
-                    if (p.ID == military.RecruitmentPersonID)
+                    Person person = (Person)this.Persons.GetGameObject(military.RecruitmentPersonID);
+                    if (person != null)
                     {
-                        //p.RecruitmentMilitary = military;
-                        p.RecruitMilitary(military);
+                        person.RecruitMilitary(military);
+
                     }
                 }
+                //foreach (Person p in this.Persons)
+                //{
+                //    if (p.ID == military.RecruitmentPersonID)
+                //    {
+                //        //p.RecruitmentMilitary = military;
+                //        p.RecruitMilitary(military);
+                //    }
+                //}
             }
 
             this.InitializeMilitaryData();
@@ -4633,7 +4699,27 @@ namespace GameObjects
             this.Troops.GameObjects = this.Troops.GameObjects.OrderBy(x => x.ID).ToList();
             this.TroopEvents.GameObjects = this.TroopEvents.GameObjects.OrderBy(x => x.ID).ToList();
             this.DiplomaticRelations.DiplomaticRelations = this.DiplomaticRelations.DiplomaticRelations.OrderBy(x => x.Value.RelationFaction1ID).ToDictionary(x => x.Key, y => y.Value);
-            if(editing)
+            // 原代码：创建新列表，内存开销大
+            this.Architectures.GameObjects = this.Architectures.GameObjects.OrderBy(x => x.ID).ToList();
+
+            // 优化方案1：使用内置Sort方法（原地排序，无额外内存分配）
+            //this.Architectures.Sort(Comparer<GameObject>.Create((a, b) => a.ID.CompareTo(b.ID)));
+            //this.Architectures.SortByID();
+            //this.Captives.SortByID();
+            //this.AllEvents.SortByID();
+            //this.Facilities.SortByID();
+            //this.Factions.SortByID();
+            //this.Informations.SortByID();
+            //this.Legions.SortByID();
+            //this.Militaries.SortByID();
+            //this.Persons.SortByID();
+            //this.Routeways.SortByID();
+            //this.Sections.SortByID();
+            //this.Treasures.SortByID();
+            //this.Troops.SortByID();
+            //this.TroopEvents.SortByID();
+
+            if (editing)
             {
                 this.FatherIds = this.FatherIds.OrderBy(x => x.Key).ToDictionary(x => x.Key, y => y.Value);
                 this.MotherIds = this.MotherIds.OrderBy(x => x.Key).ToDictionary(x => x.Key, y => y.Value);
@@ -4824,8 +4910,13 @@ namespace GameObjects
                 military.ShelledMilitaryID = (military.ShelledMilitary != null) ? military.ShelledMilitary.ID : -1;
             }
 
-            foreach (Captive captive in this.Captives)
+            foreach (Captive captive in this.Captives.GetList())
             {
+                //if (captive.CaptivePerson.Status != PersonStatus.Captive)
+                //{
+                //    this.Captives.Remove(captive);
+                //    continue; 
+                //}
                 captive.CaptivePersonID = (captive.CaptivePerson != null) ? captive.CaptivePerson.ID : -1;
                 captive.CaptiveFactionID = (captive.CaptiveFaction != null) ? captive.CaptiveFaction.ID : -1;
                 captive.RansomArchitectureID = (captive.RansomArchitecture != null) ? captive.RansomArchitecture.ID : -1;
