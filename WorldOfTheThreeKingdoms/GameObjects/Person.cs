@@ -3248,7 +3248,7 @@ namespace GameObjects
 
             int idealOffset = Person.GetIdealOffset(target, this.BelongedFaction.Leader) - this.ConvinceIdealSkip;
 
-            if (target.BelongedFaction != null && target.BelongedFaction.Leader == this) return false;
+            if (target.BelongedFaction != null && target.BelongedFaction.Leader == target) return false;
             ConvinceSuccess =
                     (
              ((target.IsCaptive && architectureByPosition.IsCaptiveInArchitecture(target.BelongedCaptive))
