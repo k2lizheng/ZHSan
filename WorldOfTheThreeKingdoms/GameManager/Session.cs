@@ -577,32 +577,39 @@ namespace GameManager
             //    GameScenario.ProcessCommonData(CommonData.Current);
             //}
 
-            var players = scenario.Players.Split(',').RemoveNullOrEmpty().Select(id => int.Parse(id)).NullToEmptyList();
+            var loadingScreen = new LoadingScreen(save ? "" : "Start", scenario.Name);
+            Session.MainGame.loadingScreen = loadingScreen;
+            MainGameScreen loadedScreen = null;
 
-            Session.MainGame.loadingScreen = new LoadingScreen(save  ? "" : "Start", scenario.Name);
-
-            Session.MainGame.loadingScreen.LoadScreenEvent += (sender0, e0) =>
+            loadingScreen.LoadScreenEvent += (sender0, e0) =>
             {
-                var mainGameScreen = new MainGameScreen();
-                mainGameScreen.InitializationFileName = scenario.Name;
-
-                if (save)
+                var mainGameScreen = new MainGameScreen
                 {
-                    mainGameScreen.LoadScenarioInInitialization = false;
-                    //CurrentScenario. scenario.ScenarioPath;Session.MainGame.mainGameScreen.InitializationFactionIDs = players;  // scenario.SelectedFactionIDs;
-                }
-                else
+                    InitializationFileName = scenario.Name,
+                    LoadScenarioInInitialization = !save
+                };
+
+                try
                 {
-                    mainGameScreen.LoadScenarioInInitialization = true;
-                    mainGameScreen.InitializationFactionIDs = players;
-                    //scenario.SelectedFactionIDs;@"GameData/Scenario/" + CurrentScenario.Name + ".mdb";  // CurrentScenario. scenario.ScenarioPath;
+                    if (!save)
+                    {
+                        mainGameScreen.InitializationFactionIDs = scenario.Players.Split(',').RemoveNullOrEmpty().Select(id => int.Parse(id)).NullToEmptyList();
+                    }
+                    mainGameScreen.Initialize();
+                }
+                catch
+                {
+                    mainGameScreen.Dispose();
+                    throw;
                 }
 
-                mainGameScreen.Initialize();
-                Session.MainGame.mainGameScreen = mainGameScreen;
+                loadedScreen = mainGameScreen;
+            };
 
-                mainGameScreen.cloudLayer.Start();
-
+            loadingScreen.LoadScreenCompleted += () =>
+            {
+                Session.MainGame.mainGameScreen = loadedScreen;
+                loadedScreen.cloudLayer.Start();
                 Session.Current.Scenario.AfterInit();
             };
         }

@@ -107,6 +107,8 @@ namespace GameManager
         public static float firstPinchDistance = 0f;
         public static float nowPinchDistance = 0f;
         public static float PinchMove;
+        private static bool touchInProgress;
+        private static bool discardLoadingTouch;
 
         public static Vector2 PosMoveStart, PosMoveEnd;
 
@@ -127,6 +129,14 @@ namespace GameManager
                 Keys[] keys = InputManager.KeyBoardState.GetPressedKeys();
                 return keys != null && keys.Length > 0;
             }
+        }
+
+        internal static void DiscardLoadingTouch()
+        {
+            discardLoadingTouch = touchInProgress;
+            IsDown = IsDownPre = IsPressed = IsReleased = IsReleasePre = IsMoved = IsPosChanged = false;
+            firstPinchDistance = PinchMove = 0f;
+            PositionPre = Position;
         }
 
         public static void Update(float gameTime)
@@ -247,6 +257,10 @@ namespace GameManager
                     {
                         //得到一個動作取樣
                         GestureSample gestureSample = TouchPanel.ReadGesture();
+                        if (discardLoadingTouch)
+                        {
+                            continue;
+                        }
 
                         Vector2 scale = Vector2.One; // 1f;
                         if (Platform.PlatFormType == PlatFormType.UWP)
@@ -305,51 +319,7 @@ namespace GameManager
 
                     //CoreGame.Current.view = PinchMove.ToString() + "-" + firstPinchDistance;
 
-                    //StringBuilder sb = new StringBuilder();
-                    foreach (TouchLocation location in touchState)
-                    {
-                        PoX = Convert.ToInt32(location.Position.X);
-                        PoY = Convert.ToInt32(location.Position.Y);
-                        OriginPoX = location.Position.X;
-                        OriginPoY = location.Position.Y;
-
-                        if (Platform.PlatFormType == PlatFormType.iOS || Platform.PlatFormType == PlatFormType.Android || Platform.PlatFormType == PlatFormType.UWP)
-                        {
-                            PoX = Convert.ToInt32(location.Position.X / Scale.X);
-                            PoY = Convert.ToInt32(location.Position.Y / Scale.Y);
-                        }
-
-                        PositionPre = Position;
-
-                        Position.X = PoX;
-                        Position.Y = PoY;
-
-                        switch (location.State)
-                        {
-                            case TouchLocationState.Pressed://按下
-                                IsPressed = false;
-                                IsDown = true;
-                                IsReleased = false;
-                                //……
-                                break;
-
-                            case TouchLocationState.Moved://移动
-                                IsPressed = false;
-                                IsDown = true;
-                                IsReleased = false;
-                                //……
-                                break;
-
-                            case TouchLocationState.Released://释放
-                                IsPressed = true;
-                                IsDown = false;
-                                IsReleased = true;
-                                break;
-                        }
-                        //return;
-
-                        //sb.Append(String.Format("({0},{1})", PoX, PoY));
-                    }
+                    UpdateTouchLocations(touchState);
 
                     //CoreGame.Current.view = sb.ToString();
 
@@ -390,6 +360,49 @@ namespace GameManager
                 //}
 
             }
+        }
+
+        private static void UpdateTouchLocations(TouchCollection touchState)
+        {
+            touchInProgress = false;
+            foreach (TouchLocation location in touchState)
+            {
+                touchInProgress |= location.State == TouchLocationState.Pressed || location.State == TouchLocationState.Moved;
+                if (discardLoadingTouch)
+                {
+                    continue;
+                }
+
+                OriginPoX = location.Position.X;
+                OriginPoY = location.Position.Y;
+                Vector2 scale = Vector2.One;
+                if (Platform.PlatFormType == PlatFormType.iOS || Platform.PlatFormType == PlatFormType.Android || Platform.PlatFormType == PlatFormType.UWP)
+                {
+                    scale = Scale;
+                }
+                PoX = Convert.ToInt32(OriginPoX / scale.X);
+                PoY = Convert.ToInt32(OriginPoY / scale.Y);
+
+                PositionPre = Position;
+                Position = new Vector2(PoX, PoY);
+
+                switch (location.State)
+                {
+                    case TouchLocationState.Pressed:
+                    case TouchLocationState.Moved:
+                        IsPressed = false;
+                        IsDown = true;
+                        IsReleased = false;
+                        break;
+
+                    case TouchLocationState.Released:
+                        IsPressed = true;
+                        IsDown = false;
+                        IsReleased = true;
+                        break;
+                }
+            }
+            discardLoadingTouch &= touchInProgress;
         }
 
         public static void ClearKeyBoard()
