@@ -433,12 +433,13 @@ namespace WorldOfTheThreeKingdoms
 
             //var spriteMode = mainGameScreen == null ? SpriteSortMode.Deferred : SpriteSortMode.BackToFront;
 
-            var spriteMode = mainGameScreen == null || loadingScreen != null ? SpriteSortMode.Deferred : SpriteSortMode.BackToFront;
+            var currentLoadingScreen = loadingScreen;
+            var spriteMode = mainGameScreen == null || currentLoadingScreen != null ? SpriteSortMode.Deferred : SpriteSortMode.BackToFront;
 
 
             if (disScale) //Platform.PlatFormType == PlatForm.iOS && isRetina)
             {
-                if (mainGameScreen == null || loadingScreen != null)
+                if (mainGameScreen == null || currentLoadingScreen != null)
                 {
                     SpriteBatch.Begin(spriteMode, BlendState.AlphaBlend, null, null, null, null, SpriteScale1);
                 }
@@ -449,7 +450,7 @@ namespace WorldOfTheThreeKingdoms
             }
             else
             {
-                if (mainGameScreen == null || loadingScreen != null)
+                if (mainGameScreen == null || currentLoadingScreen != null)
                 {
                     SpriteBatch.Begin(spriteMode, BlendState.AlphaBlend, null, null, null, null, SpriteScale1);
                 }
@@ -465,7 +466,7 @@ namespace WorldOfTheThreeKingdoms
             Platform.GraphicsDevice.Clear(Color.TransparentBlack);
             //this.graphics.GraphicsDevice.Clear(Color.TransparentBlack);
 
-            if (loadingScreen == null)
+            if (currentLoadingScreen == null)
             {
                 if (mainGameScreen == null)
                 {
@@ -529,7 +530,7 @@ namespace WorldOfTheThreeKingdoms
             }
             else
             {
-                loadingScreen.Draw(gameTime);
+                currentLoadingScreen.Draw(gameTime);
             }
 
             //view = Platform.Current.MemoryUsage;

@@ -39,7 +39,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         public bool IsLoading = false;
         public bool IsComplete = false;
+        // The load worker publishes its result. Update owns the screen transition.
+        private volatile bool loadWorkFinished;
+        private Exception loadError;
         public event EventHandler LoadScreenEvent;
+        internal event Action LoadScreenCompleted;
 
         ButtonTexture btPre, btPlay, btPause, btNext, btLoad, btStart;
 
@@ -131,10 +135,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 btLoad.Enable = false;
 
                 btStart = new ButtonTexture(@"Content\Textures\Resources\Start\Play", "Start", new Vector2(200 + 220 * 3 + 100, 640));
-                btStart.OnButtonPress += (sender, e) =>
-                {
-                    Session.MainGame.loadingScreen = null;
-                };
+                btStart.OnButtonPress += (sender, e) => Dismiss();
             }
             else
             {
@@ -169,6 +170,24 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         public void Update(GameTime gameTime)
         {
+            if (loadWorkFinished && !IsComplete)
+            {
+                CompleteLoad();
+                if (loadError != null || Mode != "Start")
+                {
+                    return;
+                }
+            }
+
+            if (IsComplete && loadError != null)
+            {
+                if (InputManager.IsPressed)
+                {
+                    Dismiss();
+                }
+                return;
+            }
+
             float seconds = Convert.ToSingle(gameTime.ElapsedGameTime.TotalSeconds);
 
             elapsedTime += seconds;
@@ -232,100 +251,123 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 btStart.Update();
             }
-            else
+            if (elapsedTime >= 0.2f && !IsLoading && LoadScreenEvent != null)
             {
-
-            }
-
-            if (elapsedTime >= 0.2f)
-            {
-                if (IsLoading)
+                IsLoading = true;
+                var load = LoadScreenEvent;
+                ClearEvent();
+                try
                 {
-
-                }
-                else
-                {
-                    if (LoadScreenEvent == null)
-                    {
-
-                    }
-                    else
-                    {
-                        IsLoading = true;
-
-                        if (Session.MainGame.mainGameScreen != null)
-                        {
-                            Session.MainGame.mainGameScreen.mainMapLayer.StopThreads();
-
-                            Session.MainGame.mainGameScreen.DisposeMapTileMemory(false, true);
-
-                            Session.MainGame.mainGameScreen.Dispose();
-
-                            Session.MainGame.mainGameScreen = null;
-
-                            GameScenario.ProcessCommonData(CommonData.Current);
-                        }
-
-                        Session.Current.Clear();
-
-                        CacheManager.Clear(CacheType.Live);
-
-                        GC.Collect();
+                    UnloadCurrentGame();
+                    GC.Collect();
 
 #if DEBUG
-                        try
-                        {
-                            LoadScreenEvent.Invoke(null, null);
-                        }
-                        catch (Exception e)
-                        {
-                            throw new Exception("加載出錯：" + e);
-                            //Program.PrintError(e);
-                            //Environment.Exit(1);
-                        }
-                        ClearEvent();
-                        IsComplete = true;
-                        if (Mode == "Start")
-                        {
-
-                        }
-                        else
-                        {
-                            Session.MainGame.loadingScreen = null;
-                        }
+                    RunLoad(load);
 #else
-                        new Platforms.PlatformTask(() =>
-                        {
-                            try
-                            {
-                                LoadScreenEvent.Invoke(null, null);
-                            }
-                            catch (Exception e)
-                            {
-                                throw new Exception("加載出錯：" + e);
-                                //Program.PrintError(e);
-                                //Environment.Exit(1);
-                            }
-
-                            ClearEvent();
-                            IsComplete = true;
-                            if (Mode == "Start")
-                            {
-
-                            }
-                            else
-                            {
-                                Session.MainGame.loadingScreen = null;
-                            }
-                        }).Start();
+                    Task.Run(() => RunLoad(load));
 #endif
-                    }
                 }
+                catch (Exception ex)
+                {
+                    loadError = ex;
+                    loadWorkFinished = true;
+                }
+            }
+        }
+
+        private void RunLoad(EventHandler load)
+        {
+            try
+            {
+                load.Invoke(null, EventArgs.Empty);
+            }
+            catch (Exception ex)
+            {
+                loadError = ex;
+            }
+            finally
+            {
+                loadWorkFinished = true;
+            }
+        }
+
+        private void CompleteLoad()
+        {
+            IsComplete = true;
+            try
+            {
+                if (loadError == null)
+                {
+                    LoadScreenCompleted?.Invoke();
+                    if (Mode != "Start")
+                    {
+                        Dismiss();
+                    }
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                loadError = ex;
+            }
+            finally
+            {
+                LoadScreenCompleted = null;
+            }
+
+            Console.Error.WriteLine(loadError);
+            try
+            {
+                UnloadCurrentGame();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+            }
+            finally
+            {
+                Session.Current.Scenario = null;
+                Session.Current.IsWorking = false;
+            }
+        }
+
+        private static void UnloadCurrentGame()
+        {
+            var game = Session.MainGame;
+            var screen = game.mainGameScreen;
+            if (screen != null)
+            {
+                game.mainGameScreen = null;
+                screen.mainMapLayer.StopThreads();
+                screen.DisposeMapTileMemory(false, true);
+                screen.Dispose();
+                GameScenario.ProcessCommonData(CommonData.Current);
+            }
+            Session.Current.Clear();
+            CacheManager.Clear(CacheType.Live);
+        }
+
+        private void Dismiss()
+        {
+            if (ReferenceEquals(Session.MainGame.loadingScreen, this))
+            {
+                if (Platform.IsMobilePlatForm)
+                {
+                    InputManager.DiscardLoadingTouch();
+                }
+                Session.MainGame.loadingScreen = null;
             }
         }
 
         public void Draw(GameTime gameTime)
         {
+            if (IsComplete && loadError != null)
+            {
+                string message = "载入游戏失败，点击返回主菜单。\n" + loadError.Message;
+                CacheManager.DrawString(Session.Current.Font, message.SplitLineString(48), new Vector2(180, 280), Color.White);
+                return;
+            }
+
             if (Mode == "Start")
             {
                 CacheManager.DrawAvatar(@"Content/Textures/Resources/Start/LoadingBack.jpg", Vector2.Zero, Color.White * 1f, 1f);
