@@ -8514,21 +8514,34 @@ namespace GameObjects
         public MilitaryList GetMergeMilitaryList()
         {
             this.MergeMilitaryList.Clear();
-            for (int i = 0; i < this.Militaries.Count; i++)
+
+            var groups = new Dictionary<MilitaryKind, List<Military>>();
+
+            foreach (var item in this.Militaries)
             {
-                Military t = this.Militaries[i] as Military;
-                if ((t.Quantity != t.Kind.MaxScale) && (t.InjuryQuantity <= 0))
+                var m = item as Military;
+                if (m == null) continue;
+                if (m.Quantity == m.Kind.MaxScale) continue;
+                if (m.InjuryQuantity > 0) continue;
+
+                if (!groups.TryGetValue(m.Kind, out var list))
                 {
-                    foreach (Military military2 in this.Militaries)
-                    {
-                        if (((t != military2) && (t.Kind.Equals(military2.Kind))) && ((military2.Quantity < military2.Kind.MaxScale) && (military2.InjuryQuantity == 0)))
-                        {
-                            this.MergeMilitaryList.Add(t);
-                            break;
-                        }
-                    }
+                    list = new List<Military>();
+                    groups[m.Kind] = list;
+                }
+                list.Add(m);
+            }
+
+            foreach (var list in groups.Values)
+            {
+                if (list.Count < 2) continue;
+
+                foreach (var m in list)
+                {
+                    this.MergeMilitaryList.Add(m);
                 }
             }
+
             return this.MergeMilitaryList;
         }
 
@@ -10917,7 +10930,13 @@ namespace GameObjects
             }
         }
 
-        private bool ignoreReserve = false;
+        //private bool ignoreReserve = false;  
+        /*
+        reserve = reserveBase - i.A.ArmyScale：reserveBase 是我方预留基数，减敌方兵力作为额外要求，语义需核实。
+        GameObject.Random(leader.Uncruelty * leader.Uncruelty * 10) > 0：当 Uncruelty == 0 时 Random(0) 行为未定义（可能返回 0 导致 > 0 为 false，即"不残忍反而不跳过"），建议改用 GameObject.Chance 并明确概率。
+        IsSelfFoodEnoughForOffensive(i, rw) 用 i 而非 candidate：bypass 场景下评估的是到 i 的路线（更远更保守），可能是故意保守，不改。
+        二次校验 armyScaleHere < armyScaleRequiredForAttack 未减 reserve：与前面 + reserve 的筛选是"先严后宽"，逻辑自洽（ignoreReserve 时前面跳过筛选，后面用基础底线拦截），不改。
+         */
         private void OffensiveCampaign()
         {
             DateTime beforeStart = DateTime.UtcNow;
@@ -10931,7 +10950,9 @@ namespace GameObjects
                 this.PlanArchitecture = null;
             }
 
-            if (this.BelongedSection != null && !this.BelongedSection.AIDetail.AllowOffensiveCampaign)
+            // 【修正1】AIDetail 也可能为 null，一并保护
+            if (this.BelongedSection != null && this.BelongedSection.AIDetail != null
+                && !this.BelongedSection.AIDetail.AllowOffensiveCampaign)
             {
                 this.RemoveRoutewayToArchitecture(this.PlanArchitecture);
                 this.PlanArchitecture = null;
@@ -10951,13 +10972,24 @@ namespace GameObjects
             {
                 Architecture target = this.PlanArchitecture;
                 LinkNode wayToTarget = null;
+
+                // 【修正：ignoreReserve 局部化】方法块级局部变量，跨调用天然归零
+                bool ignoreReserve = false;
+
+                // 【修正1】缓存 section / aiDetail，循环内不再直接解引用可空对象
+                var section = this.BelongedSection;
+                var aiDetail = section?.AIDetail;
+
                 if (target == null)
                 {
-                    ignoreReserve = false;
                     //choose target
                     int maxWeight = int.MinValue;
                     LinkNode maxNode = null;
                     int maxLevel = 1;
+
+                    // 【修正7】只随机一次，决定本次是否遵守策略倾向
+                    bool obeyStrategy = GameObject.Chance(Session.Parameters.AIObeyStrategyTendencyChance);
+
                     foreach (LinkNode i in this.AIAllLinkNodes.Values)
                     {
                         if (i.Level > maxLevel && maxNode != null)
@@ -10966,7 +10998,8 @@ namespace GameObjects
                         }
                         else if (i.Level > maxLevel)
                         {
-                            maxLevel++;
+                            // 【修正4】直接赋值，避免跳级失真
+                            maxLevel = i.Level;
                         }
 
                         if (this.actuallyUnreachableArch.Contains(i.A))
@@ -10977,68 +11010,77 @@ namespace GameObjects
                         {
                             continue;
                         }
-                        if (GameObject.Chance(Session.Parameters.AIObeyStrategyTendencyChance) && this.BelongedFaction.Leader.StrategyTendency == PersonStrategyTendency.统一地区 && i.A.LocationState.LinkedRegion != this.LocationState.LinkedRegion)
+                        // 【修正7】三次 Chance 合并为一次
+                        if (obeyStrategy && this.BelongedFaction.Leader.StrategyTendency == PersonStrategyTendency.统一地区
+                            && i.A.LocationState.LinkedRegion != this.LocationState.LinkedRegion)
                         {
                             continue;
                         }
-                        if (GameObject.Chance(Session.Parameters.AIObeyStrategyTendencyChance) && this.BelongedFaction.Leader.StrategyTendency == PersonStrategyTendency.统一州 && i.A.LocationState != this.LocationState)
+                        if (obeyStrategy && this.BelongedFaction.Leader.StrategyTendency == PersonStrategyTendency.统一州
+                            && i.A.LocationState != this.LocationState)
                         {
                             continue;
                         }
-                        if (GameObject.Chance(Session.Parameters.AIObeyStrategyTendencyChance) && this.BelongedFaction.Leader.StrategyTendency == PersonStrategyTendency.维持现状)
+                        if (obeyStrategy && this.BelongedFaction.Leader.StrategyTendency == PersonStrategyTendency.维持现状)
                         {
                             continue;
                         }
-                        if (this.actuallyUnreachableArch.Contains(i.A))
+                        // 【修正8】删除重复的 actuallyUnreachableArch.Contains(i.A)
+
+                        if (i.A.BelongedFaction != null && i.A.BelongedFaction.ArchitectureCount > 1
+                            && i.A.connectedNotToFactionArchitectureCount(this.BelongedFaction) > 0)
                         {
-                            continue;
-                        }
-                        if (i.A.BelongedFaction != null && i.A.BelongedFaction.ArchitectureCount > 1 && i.A.connectedNotToFactionArchitectureCount(this.BelongedFaction) > 0)
-                        {
-                            if (this.BelongedSection.AIDetail.OrientationKind == SectionOrientationKind.军区)
+                            // 【修正1】aiDetail 为 null 时不做 OrientationKind 过滤，避免崩溃
+                            if (aiDetail != null)
                             {
-                                continue;
-                            }
-                            if (this.BelongedSection.AIDetail.OrientationKind == SectionOrientationKind.势力)
-                            {
-                                if (this.BelongedSection.OrientationFaction != i.A.BelongedFaction)
+                                if (aiDetail.OrientationKind == SectionOrientationKind.军区)
                                 {
                                     continue;
                                 }
-                            }
-                            if (this.BelongedSection.AIDetail.OrientationKind == SectionOrientationKind.州域)
-                            {
-                                if (this.BelongedSection.OrientationState != i.A.LocationState)
+                                if (aiDetail.OrientationKind == SectionOrientationKind.势力)
                                 {
-                                    continue;
+                                    if (section.OrientationFaction != i.A.BelongedFaction)
+                                    {
+                                        continue;
+                                    }
                                 }
-                            }
-                            if (this.BelongedSection.AIDetail.OrientationKind == SectionOrientationKind.建筑)
-                            {
-                                if (this.BelongedSection.OrientationArchitecture != i.A)
+                                if (aiDetail.OrientationKind == SectionOrientationKind.州域)
                                 {
-                                    continue;
+                                    if (section.OrientationState != i.A.LocationState)
+                                    {
+                                        continue;
+                                    }
                                 }
-                            }
-                            if (this.BelongedSection.AIDetail.OrientationKind == SectionOrientationKind.无)
-                            {
-                                if (i.A.BelongedFaction != null &&
-                                    (Session.Current.Scenario.GetDiplomaticRelation(this.BelongedFaction.ID, i.A.BelongedFaction.ID) >= leader.Uncruelty * Session.Parameters.AIOffendMaxDiplomaticRelationMultiply)
-                                    && GameObject.Random(leader.Uncruelty * leader.Uncruelty * 10) > 0)
+                                if (aiDetail.OrientationKind == SectionOrientationKind.建筑)
                                 {
-                                    continue;
+                                    if (section.OrientationArchitecture != i.A)
+                                    {
+                                        continue;
+                                    }
+                                }
+                                if (aiDetail.OrientationKind == SectionOrientationKind.无)
+                                {
+                                    if (i.A.BelongedFaction != null &&
+                                        (Session.Current.Scenario.GetDiplomaticRelation(this.BelongedFaction.ID, i.A.BelongedFaction.ID) >= leader.Uncruelty * Session.Parameters.AIOffendMaxDiplomaticRelationMultiply)
+                                        && GameObject.Random(leader.Uncruelty * leader.Uncruelty * 10) > 0)
+                                    {
+                                        continue;
+                                    }
                                 }
                             }
                         }
 
+                        // 【修正：ignoreReserve 局部化】每候选独立判定
+                        bool ignoreReserveForThisNode = false;
+
                         int reserve = Math.Max(0, reserveBase - i.A.ArmyScale);
-                        int armyScaleRequiredForAttack = (int) (this.getArmyScaleRequiredForAttack(i));
+                        int armyScaleRequiredForAttack = (int)(this.getArmyScaleRequiredForAttack(i));
                         int armyScaleHere = (i.Kind == LinkKind.Land ? this.LandArmyScale : (this.WaterArmyScale + this.LandArmyScale / 2));
                         if ((this.ArmyScale > this.MaxSupportableTroopScale) && GameObject.Random(20 * (5 - this.BelongedFaction.Leader.Ambition)) == 0)
                         {
-                            ignoreReserve = true;
+                            ignoreReserveForThisNode = true;
                         }
-                        if ((armyScaleHere < armyScaleRequiredForAttack + reserve) && !ignoreReserve)
+                        if ((armyScaleHere < armyScaleRequiredForAttack + reserve) && !ignoreReserveForThisNode)
                         {
                             if ((GameObject.Random((5 - (int)leader.Ambition) * Session.Parameters.AIOffendIgnoreReserveProbAmbitionMultiply - Session.Parameters.AIOffendIgnoreReserveProbAmbitionAdd) == 0 &&
                                 (GameObject.Random((leader.Calmness - leader.Braveness) * Session.Parameters.AIOffendIgnoreReserveProbBCDiffMultiply + Session.Parameters.AIOffendIgnoreReserveProbBCDiffAdd)) == 0) &&
@@ -11046,7 +11088,7 @@ namespace GameObjects
                             {
                                 if (armyScaleHere >= armyScaleRequiredForAttack)
                                 {
-                                    ignoreReserve = true;
+                                    ignoreReserveForThisNode = true;
                                 }
                                 else
                                 {
@@ -11058,7 +11100,7 @@ namespace GameObjects
                             {
                                 if (armyScaleHere >= armyScaleRequiredForAttack)
                                 {
-                                    ignoreReserve = true;
+                                    ignoreReserveForThisNode = true;
                                 }
                                 else
                                 {
@@ -11100,19 +11142,20 @@ namespace GameObjects
 
                         if (candidate == null) continue;
 
+                        // 【修正5】统一使用 candidate.A，避免判断与计算针对不同建筑
                         int weight = 1000 + (candidate.Kind == LinkKind.Land ? this.LandArmyScale : this.WaterArmyScale) - candidate.A.ArmyScale;
                         weight += weight / 10 * (candidate.A.connectedToFactionArchitectureCount(this.BelongedFaction) - candidate.A.connectedNotToFactionArchitectureCount(this.BelongedFaction));
-                        if (i.A.IsImportant)
+                        if (candidate.A.IsImportant)
                         {
                             weight = weight * 3 / 2;
                         }
-                        if (i.A.PopulationCeiling > 0 && this.PopulationCeiling > 0)
+                        if (candidate.A.PopulationCeiling > 0 && this.PopulationCeiling > 0)
                         {
                             weight = (int)(weight * ((double)(candidate.A.Population - this.Population) / this.PopulationCeiling / 2 + 0.5));
                         }
                         else
                         {
-                            if (i.A.PopulationCeiling <= 0)
+                            if (candidate.A.PopulationCeiling <= 0)
                             {
                                 weight /= 3;
                             }
@@ -11121,6 +11164,8 @@ namespace GameObjects
                         {
                             maxWeight = weight;
                             maxNode = candidate;
+                            // 【修正：ignoreReserve 局部化】只记录最终选中节点的判定
+                            ignoreReserve = ignoreReserveForThisNode;
                         }
                     }
                     wayToTarget = maxNode;
@@ -11128,8 +11173,16 @@ namespace GameObjects
                 else
                 {
                     //get way to target
+                    // 【修正：ignoreReserve 局部化】此分支 ignoreReserve 保持 false
                     this.AIAllLinkNodes.TryGetValue(this.PlanArchitecture.ID, out wayToTarget);
+
+                    // 【修正3】TryGetValue 失败时清理无效计划
+                    if (wayToTarget == null)
+                    {
+                        this.PlanArchitecture = null;
+                    }
                 }
+
                 if (wayToTarget != null)
                 {
                     int reserve = Math.Max(0, reserveBase - wayToTarget.A.ArmyScale);
@@ -11144,70 +11197,71 @@ namespace GameObjects
 
                     if (this.BelongedFaction.IsArchitectureKnown(wayToTarget.A))
                     {
-                            Routeway routeway = this.GetRouteway(wayToTarget, true);
-                            var lastPoint = routeway?.LastPoint;
-                            if (lastPoint == null)
+                        Routeway routeway = this.GetRouteway(wayToTarget, true);
+                        var lastPoint = routeway?.LastPoint;
+                        if (lastPoint == null)
+                        {
+                            this.PlanArchitecture = null;
+                        }
+                        else
+                        {
+                            Architecture bypass = routeway.ByPassHostileArchitecture;
+                            if (bypass != null)
                             {
-                                this.PlanArchitecture = null;
+                                this.PlanArchitecture = bypass;
+                            }
+                            else if (Session.GlobalVariables.LiangdaoXitong && (lastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) > this.Fund)
+                            {
+                                routeway.Building = false;
+                                this.PlanArchitecture = wayToTarget.A;
                             }
                             else
                             {
-                                Architecture bypass = routeway.ByPassHostileArchitecture;
-                                if (bypass != null)
-                                {
-                                    this.PlanArchitecture = bypass;
-                                }
-                                else if (Session.GlobalVariables.LiangdaoXitong && (lastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) > this.Fund)
+                                double foodRateBySeason = Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.GetSeason(routeway.Length));
+                                if (!(((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.IsSelfFoodEnoughForOffensive(wayToTarget, routeway)))
                                 {
                                     routeway.Building = false;
                                     this.PlanArchitecture = wayToTarget.A;
                                 }
+                                else if (Session.GlobalVariables.LiangdaoXitong && (lastPoint.ConsumptionRate >= 0.1f) && (((int)(routeway.Length * (lastPoint.ConsumptionRate + 0.2f))) > routeway.LastActivePointIndex))
+                                {
+                                    routeway.Building = true;
+                                    this.PlanArchitecture = wayToTarget.A;
+                                }
                                 else
                                 {
-                                    double foodRateBySeason = Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.GetSeason(routeway.Length));
-                                    if (!(((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.IsSelfFoodEnoughForOffensive(wayToTarget, routeway)))
-                                    {
-                                        routeway.Building = false;
-                                        this.PlanArchitecture = wayToTarget.A;
-                                    }
-                                    else if (Session.GlobalVariables.LiangdaoXitong && (lastPoint.ConsumptionRate >= 0.1f) && (((int)(routeway.Length * (lastPoint.ConsumptionRate + 0.2f))) > routeway.LastActivePointIndex))
+                                    if (!routeway.IsActive)
                                     {
                                         routeway.Building = true;
-                                        this.PlanArchitecture = wayToTarget.A;
+                                    }
+
+                                    bool playerKnown = false;
+                                    foreach (Faction f in Session.Current.Scenario.PlayerFactions)
+                                    {
+                                        if (f.IsArchitectureKnown(this) || f.IsArchitectureKnown(wayToTarget.A))
+                                        {
+                                            playerKnown = true;
+                                        }
+                                    }
+
+                                    if (Session.GlobalVariables.AIQuickBattle && !playerKnown)
+                                    {
+                                        this.AIBattlingArchitectures.Add(wayToTarget.A);
+                                        this.PlanArchitecture = null;
                                     }
                                     else
                                     {
-                                        if (!routeway.IsActive)
+                                        // 【修正2】传入值与清除判断统一使用 actualReserve
+                                        int actualReserve = ignoreReserve ? 0 : reserve;
+                                        bool hasCreatedTroop = this.BuildOffensiveTroop(wayToTarget.A, wayToTarget.Kind, true, actualReserve);
+                                        if (armyScaleHere <= actualReserve || !hasCreatedTroop)
                                         {
-                                            routeway.Building = true;
-                                        }
-
-                                        bool playerKnown = false;
-                                        foreach (Faction f in Session.Current.Scenario.PlayerFactions)
-                                        {
-                                            if (f.IsArchitectureKnown(this) || f.IsArchitectureKnown(wayToTarget.A))
-                                            {
-                                                playerKnown = true;
-                                            }
-                                        }
-
-                                        if (Session.GlobalVariables.AIQuickBattle && !playerKnown)
-                                        {
-                                            this.AIBattlingArchitectures.Add(wayToTarget.A);
                                             this.PlanArchitecture = null;
-                                        }
-                                        else
-                                        {
-
-                                            bool hasCreatedTroop = this.BuildOffensiveTroop(wayToTarget.A, wayToTarget.Kind, true, ignoreReserve ? 0 : reserve);
-                                            if (armyScaleHere <= reserve || !hasCreatedTroop)
-                                            {
-                                                this.PlanArchitecture = null;
-                                            }
                                         }
                                     }
                                 }
                             }
+                        }
                     }
                     else if (this.InformationAvail())
                     {
@@ -11237,8 +11291,17 @@ namespace GameObjects
                                 }
                             }
                         }
+                        // 【修正6】原缺 else：条件不满足时清理脏数据
+                        else
+                        {
+                            this.PlanArchitecture = null;
+                        }
                     }
-
+                    else
+                    {
+                        // 【修正6】InformationAvail() 为 false 时同样清理
+                        this.PlanArchitecture = null;
+                    }
                 }
             }
         }
