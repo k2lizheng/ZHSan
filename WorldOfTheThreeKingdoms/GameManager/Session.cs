@@ -69,6 +69,10 @@ namespace GameManager
 
         public static GlobalVariables globalVariablesTemp = new GlobalVariables();
 
+        // Turn callbacks update the map and its graphics resources.
+        public static bool RunTurnsInBackground =>
+            Platform.PlatFormType != PlatFormType.Android && GlobalVariables.EnableResposiveThreading;
+
         public static GlobalVariables GlobalVariables
         {
             get

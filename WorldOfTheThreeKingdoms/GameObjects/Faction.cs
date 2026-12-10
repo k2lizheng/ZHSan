@@ -5344,6 +5344,8 @@ namespace GameObjects
             return 0;
         }
 
+        internal bool CanTakeTurn => !Destroyed && Leader?.BelongedFaction != null;
+
         public bool Run()
         {
             if (!this.preUserControlFinished)
@@ -6715,7 +6717,10 @@ namespace GameObjects
             {
                 if (this.leaderID == -1)
                 {
-                    this.leaderID = this.Persons.GetMaxMeritPerson().ID;
+                    var successor = this.Persons.GetMaxMeritPerson();
+                    if (successor == null)
+                        return null;
+                    this.leaderID = successor.ID;
                 }
                 if (this.leader == null && Session.Current.Scenario != null && Session.Current.Scenario.Persons != null)
                 {

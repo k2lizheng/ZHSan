@@ -111,7 +111,7 @@ namespace DateRunnerPlugin
 
         internal void DateStop()
         {
-            if (this.Date.EndRunning() && !Session.GlobalVariables.EnableResposiveThreading)
+            if (this.Date.EndRunning() && !Session.RunTurnsInBackground)
             {
                 this.Date.Go();
                 if (this.DaysLeft == 0)
@@ -230,7 +230,7 @@ namespace DateRunnerPlugin
         {
             if ((((this.DaysLeft == 0) && (this.daysLeftBackUp == 0)) && (this.DaysToGo > 0)) && !this.playing)
             {
-                if ((Session.Current.Scenario.CurrentFaction == Session.Current.Scenario.CurrentPlayer) && Session.Current.Scenario.CurrentPlayer.Controlling)
+                if (Session.Current.Scenario.IsPlayerControlling())
                 {
                     if (Session.Current.Scenario.CurrentPlayer != null)
                     {
@@ -250,7 +250,7 @@ namespace DateRunnerPlugin
                 this.PlayDisplayTexture = this.PlaySelectedTexture;
                 this.Updated = false;
             }
-            else if ((((this.daysLeftBackUp > 0) && !this.playing) && (this.DaysLeft == 0)) && ((Session.Current.Scenario.CurrentFaction == Session.Current.Scenario.CurrentPlayer) && Session.Current.Scenario.CurrentPlayer.Controlling))
+            else if ((((this.daysLeftBackUp > 0) && !this.playing) && (this.DaysLeft == 0)) && Session.Current.Scenario.IsPlayerControlling())
             {
                 if (Session.Current.Scenario.CurrentPlayer != null)
                 {
@@ -286,7 +286,6 @@ namespace DateRunnerPlugin
             {
                 if (StaticMethods.PointInRectangle(position, this.PlayDisplayPosition))
                 {
-                    Platforms.Platform.Sleep(500);
                     this.Run();
                 }
                 else if (StaticMethods.PointInRectangle(position, this.StopDisplayPosition))
@@ -385,7 +384,7 @@ namespace DateRunnerPlugin
                 this.PlayDisplayTexture = this.PlayTexture;
                 this.Updated = false;
             }
-            else if (((!this.playing && (this.daysLeftBackUp > 0)) && (this.DaysLeft == 0)) && ((Session.Current.Scenario.CurrentFaction == Session.Current.Scenario.CurrentPlayer) && Session.Current.Scenario.CurrentPlayer.Controlling))
+            else if (((!this.playing && (this.daysLeftBackUp > 0)) && (this.DaysLeft == 0)) && Session.Current.Scenario.IsPlayerControlling())
             {
                 if (Session.Current.Scenario.CurrentPlayer.Passed)
                 {

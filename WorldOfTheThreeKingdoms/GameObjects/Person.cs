@@ -1214,7 +1214,7 @@ namespace GameObjects
                 }
                 else if (this.Status == PersonStatus.Captive)
                 {
-                    return this.BelongedCaptive.CaptiveFaction;
+                    return this.BelongedCaptive?.CaptiveFaction;
                 }
                 return null;
             }
@@ -1234,7 +1234,7 @@ namespace GameObjects
                 }
                 else if (this.Status == PersonStatus.Captive)
                 {
-                    return this.BelongedCaptive.CaptiveFaction;
+                    return this.BelongedCaptive?.CaptiveFaction;
                 }
                 return null;
             }

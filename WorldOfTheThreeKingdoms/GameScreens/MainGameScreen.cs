@@ -2789,7 +2789,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 this.Plugins.DateRunnerPlugin.DateGo();
                 if (!this.AfterDayStarting(gameTime))
                 {
-                    if (Session.GlobalVariables.EnableResposiveThreading)
+                    if (Session.RunTurnsInBackground)
                     {
                         roundDone = true;
                     }
@@ -2918,7 +2918,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         this.ScrollTheMainMap(gameTime);
                         this.HandleKey(gameTime);
 
-                        if (Session.GlobalVariables.EnableResposiveThreading)
+                        if (Session.RunTurnsInBackground)
                         {
                             if (aiThread == null || !aiThread.IsAlive)
                             {

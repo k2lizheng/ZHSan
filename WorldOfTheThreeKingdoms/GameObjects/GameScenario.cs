@@ -2698,7 +2698,7 @@ namespace GameObjects
             }
             foreach (Faction faction2 in this.PlayerFactions)
             {
-                if ((faction2 != faction) && !faction2.Passed)
+                if (faction2 != faction && !faction2.Passed && faction2.CanTakeTurn)
                 {
                     return false;
                 }

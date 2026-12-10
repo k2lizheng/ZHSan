@@ -70,32 +70,23 @@ namespace GameObjects
 
         public void RunQueue()
         {
-            if (this.RunningFaction != null)
+            if (RunningFaction == null)
             {
-                if (this.RunningFaction.Run())
-                {
-                    this.RunningFaction = null;
-                }
+                if (factionQueue.Count == 0)
+                    return;
+
+                RunningFaction = factionQueue.Dequeue();
             }
-            else if (!this.QueueEmpty)
+
+            if (!RunningFaction.CanTakeTurn)
             {
-                this.RunningFaction = this.factionQueue.Dequeue();
-                if (this.RunningFaction != null)
-                {
-                    if (this.RunningFaction.Leader.BelongedFaction == null)
-                    {
-                        this.RunningFaction = null;
-                    }
-                    else
-                    {
-                        Session.Current.Scenario.CurrentFaction = this.RunningFaction;
-                        if (this.RunningFaction.Run())
-                        {
-                            this.RunningFaction = null;
-                        }
-                    }
-                }
+                RunningFaction = null;
+                return;
             }
+
+            Session.Current.Scenario.CurrentFaction = RunningFaction;
+            if (RunningFaction.Run())
+                RunningFaction = null;
         }
 
         public string SaveQueueToString()
@@ -131,7 +122,7 @@ namespace GameObjects
         {
             get
             {
-                return (this.factionQueue.Count == 0);
+                return RunningFaction == null && factionQueue.Count == 0;
             }
         }
     }

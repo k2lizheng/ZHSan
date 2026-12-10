@@ -360,7 +360,7 @@ namespace WorldOfTheThreeKingdoms
                                 catch (Exception ex)
                                 {
                                     err = "不好意思，游戏运行出错，点击将返回主菜单，请考虑读取自动存档。\r\n" + ex.Message;
-                                    WebTools.TakeWarnMsg("mainGameScreen.Update", "", ex);
+                                    WebTools.RecordGameError("mainGameScreen.Update", ex);
                                 }
 #endif
                             }
@@ -369,9 +369,6 @@ namespace WorldOfTheThreeKingdoms
                                 if (InputManager.IsPressed)
                                 {
                                     err = "";
-
-                                    //保存當前進度
-                                    mainGameScreen.SaveGameAutoPosition();
 
                                     loadingScreen = new LoadingScreen("End", "");
                                     loadingScreen.LoadScreenEvent += (sender0, e0) =>
@@ -499,31 +496,14 @@ namespace WorldOfTheThreeKingdoms
                                 catch (Exception ex)
                                 {
                                     err = "不好意思，游戏运行出错，点击将返回主菜单，请考虑读取自动存档。\r\n" + ex.Message;
-                                    WebTools.TakeWarnMsg("mainGameScreen.Draw", "", ex);
+                                    WebTools.RecordGameError("mainGameScreen.Draw", ex);
                                 }
 #endif
 
                         }
                         else
                         {
-                            if (!String.IsNullOrEmpty(err))
-                            {
-                                CacheManager.DrawString(Session.Current.Font, err.SplitLineString(100), errPos, Color.Red, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0f);
-                            }
-
-                            if (InputManager.IsPressed)
-                            {
-                                err = "";
-
-                                //保存當前進度
-                                mainGameScreen.SaveGameAutoPosition();
-
-                                loadingScreen = new LoadingScreen("End", "");
-                                loadingScreen.LoadScreenEvent += (sender0, e0) =>
-                                {
-                                    Platform.Sleep(1000);
-                                };
-                            }
+                            CacheManager.DrawString(Session.Current.Font, err.SplitLineString(100), errPos, Color.Red, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0f);
                         }
                     }
                 }
