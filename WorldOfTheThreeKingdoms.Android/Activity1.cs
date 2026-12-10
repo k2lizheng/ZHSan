@@ -43,14 +43,7 @@ namespace WorldOfTheThreeKingdoms.Android
                
                 SetFullScreen();
 
-                AndroidEnvironment.UnhandledExceptionRaiser += (sender, args) =>
-                {
-                    WebTools.TakeWarnMsg("UnhandledExceptionRaiser", "", args != null ? args.Exception : null);
-                    //Season.SeasonGame.err = args.Exception.ToString();
-                    //SeasonTools.SendErrMsg("UnhandledExceptionRaiser", args != null ? args.Exception : null);
-                    //Game1.SendErrMsg("", args.Exception);
-                    // Do something...
-                };
+                AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledException;
                 GameTime time = new GameTime();
                 var g = new MainGame(time);
                 
@@ -128,9 +121,14 @@ namespace WorldOfTheThreeKingdoms.Android
             base.OnResume(); 
         }
 
+        private static void OnUnhandledException(object sender, RaiseThrowableEventArgs args)
+        {
+            WebTools.RecordGameError("Android.UnhandledException", args.Exception);
+        }
+
         protected override void OnDestroy()
         {
-            // Call base method
+            AndroidEnvironment.UnhandledExceptionRaiser -= OnUnhandledException;
             base.OnDestroy();
         }
 

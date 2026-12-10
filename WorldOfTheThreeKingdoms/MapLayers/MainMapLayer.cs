@@ -25,7 +25,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         //private Texture2D BackgroundMap3;
         //private Texture2D BackgroundMap4;
 
-        bool drawBlackWhenNoneTexture = true;
+        private readonly List<MapTile> androidLoadedTiles = new List<MapTile>();
 
         public List<Tile> DisplayingTiles = new List<Tile>();
 
@@ -45,40 +45,20 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         
         private void CheckMapTileTexture(MapTile maptile)
         {
-            if (maptile.TileTexture == null)
+            if (maptile.TileTexture != null)
+                return;
+
+            string path = "Content/Textures/Resources/ditu/" + Session.Current.Scenario.ScenarioMap.MapName + "/" + maptile.number + ".jpg";
+            try
             {
-                try
-                {
-                    //try
-                    //{
-                        maptile.TileTexture = Platform.Current.LoadTexture("Content/Textures/Resources/ditu/" + Session.Current.Scenario.ScenarioMap.MapName + "/" + maptile.number + ".jpg", false);
-                    //}
-                    //catch (FileNotFoundException)
-                    //{
-                    //    maptile.TileTexture = CacheManager.GetTempTexture("Content/Textures/Resources/ditu/" + Session.Current.Scenario.ScenarioMap.MapName + "/" + maptile.number + ".png");
-                    //}
-                }
-                catch (Exception)
-                {
-                    maptile.TileTexture = new Texture2D(Platform.GraphicsDevice, 1, 1);
-                    //try
-                    //{
-                    //    this.freeTilesMemory(false);
-                    //    try
-                    //    {
-                    //        maptile.TileTexture = CacheManager.GetTempTexture("Content/Textures/Resources/ditu/" + Session.Current.Scenario.ScenarioMap.MapName + "/" + maptile.number + ".jpg");
-                    //    }
-                    //    catch (FileNotFoundException)
-                    //    {
-                    //        maptile.TileTexture = CacheManager.GetTempTexture("Content/Textures/Resources/ditu/" + Session.Current.Scenario.ScenarioMap.MapName + "/" + maptile.number + ".png");
-                    //    }
-                    //}
-                    //catch (Exception)
-                    //{
-                    //    maptile.TileTexture = new Texture2D(this.device, 1, 1);
-                    //}
-                }
+                maptile.TileTexture = Platform.Current.LoadTexture(path, false);
             }
+            catch (IOException)
+            {
+                // Missing tiles use the same placeholder as a failed Android asset read.
+            }
+            if (maptile.TileTexture == null)
+                maptile.TileTexture = new Texture2D(Platform.GraphicsDevice, 1, 1);
         }
 
         private void CheckTileTexture(Tile tile, out List<PlatformTexture> decorativeTextures)
@@ -515,6 +495,31 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         PlatformTask MapThread1;
         PlatformTask MapThread2;
 
+        private void UpdateAndroidMapTextures()
+        {
+            // Upload and release on the render thread, before queuing this frame's sprites.
+            for (int i = androidLoadedTiles.Count - 1; i >= 0; i--)
+            {
+                var tile = androidLoadedTiles[i];
+                if (DisplayingMapTiles.Contains(tile) && tile.TileTexture != null)
+                    continue;
+
+                tile.TileTexture?.Dispose();
+                tile.TileTexture = null;
+                androidLoadedTiles.RemoveAt(i);
+            }
+
+            foreach (var tile in DisplayingMapTiles)
+            {
+                if (tile == null || tile.TileTexture != null)
+                    continue;
+
+                CheckMapTileTexture(tile);
+                androidLoadedTiles.Add(tile);
+                break;
+            }
+        }
+
         private void ProcessMapTileTextureSync()
         {
             if (MapThread1 == null)
@@ -680,16 +685,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
 
                 if (Session.Current.Scenario.ScenarioMap.MapName != null)
                 {
-                    ProcessMapTileTextureSync();
+                    bool android = Platform.PlatFormType == PlatFormType.Android;
+                    if (android)
+                        UpdateAndroidMapTextures();
+                    else
+                        ProcessMapTileTextureSync();
 
                     foreach (MapTile maptile in this.DisplayingMapTiles)
                     {
                         Rectangle? sourceRectangle = null;
-
-                        if (!drawBlackWhenNoneTexture)
-                        {
-                            this.CheckMapTileTexture(maptile);
-                        }
 
                         if (maptile != null && maptile.TileTexture != null)
                         {
@@ -711,17 +715,20 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                     ResetDisplayingTiles(Session.MainGame.mainGameScreen);
 
                     //數量到達一定之後，清理緩存材質
-                    int mapNum = 0;
-                    foreach (var map in MapTiles)
+                    if (!android)
                     {
-                        if (map.TileTexture != null)
+                        int mapNum = 0;
+                        foreach (var map in MapTiles)
                         {
-                            mapNum++;
+                            if (map.TileTexture != null)
+                            {
+                                mapNum++;
+                            }
                         }
-                    }
-                    if (mapNum >= 100)
-                    {
-                        freeTilesMemory(false);
+                        if (mapNum >= 100)
+                        {
+                            freeTilesMemory(false);
+                        }
                     }
 
                     if (Session.MainGame.mainGameScreen.editMode)

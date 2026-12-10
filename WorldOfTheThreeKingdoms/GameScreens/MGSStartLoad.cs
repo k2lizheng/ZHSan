@@ -663,34 +663,28 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 scenario.PlayerList = playerFactions;
             }
 
-            if (String.IsNullOrEmpty(scenario.CurrentPlayerID) && scenario.PlayerList.Count > 0)
+            scenario.InitializeScenarioPlayerFactions(scenario.PlayerList);
+            var players = scenario.PlayerFactions;
+            if (players.Count == 0)
             {
-                scenario.CurrentPlayerID = scenario.PlayerList[0].ToString();
+                scenario.ForceOptionsOnAutoplay();
+                return;
             }
 
-            if (scenario.PlayerList.Count > 0)
+            var current = (Faction)players[0];
+            if (!fromScenario && int.TryParse(scenario.CurrentPlayerID, out int id))
             {
-                foreach (int i in scenario.PlayerList)
-                {
-                    scenario.PlayerFactions.Add(scenario.Factions.GetGameObject(i));
-                }
-                if (!String.IsNullOrEmpty(scenario.CurrentPlayerID))
-                {
-                    scenario.CurrentPlayer = scenario.Factions.GetGameObject(int.Parse(scenario.CurrentPlayerID)) as Faction;
-                    scenario.CurrentFaction = scenario.CurrentPlayer;
-                    scenario.Factions.RunningFaction = scenario.CurrentPlayer;
-                }
-            }
+                // A saved -1 denotes a turn without an active player.
+                if (id == -1)
+                    return;
 
-            if (scenario.PlayerList.Count == 0)
-            {
-                Session.Current.Scenario.ForceOptionsOnAutoplay();
+                current = players.GetGameObject(id) as Faction ?? current;
             }
-
-            //this.Clear();
-            //this.Factions.LoadQueueFromString(reader["FactionQueue"].ToString()); 
+            scenario.CurrentPlayer = current;
+            scenario.CurrentFaction = scenario.CurrentPlayer;
+            scenario.Factions.RunningFaction = scenario.CurrentPlayer;
         }
-        
+
         public void InitEvents()
         {
             Session.Current.Scenario.OnAfterLoadScenario += new GameScenario.AfterLoadScenario(Scenario_OnAfterLoadScenario);

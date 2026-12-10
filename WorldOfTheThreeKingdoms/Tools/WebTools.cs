@@ -20,6 +20,15 @@ namespace Tools
             }
         }
 
+        public static void RecordGameError(string stage, Exception error)
+        {
+            var scenario = Session.Current?.Scenario;
+            string report = $"{DateTime.UtcNow:u} {stage}  {scenario?.Date}  当前势力 {scenario?.CurrentFaction?.Name}  玩家 {scenario?.CurrentPlayer?.Name}\n{error}";
+            Console.Error.WriteLine(report);
+            if (Platform.PlatFormType == PlatFormType.Android)
+                Platform.Current.SaveUserFile("LastCrash.log", report, true);
+        }
+
         public static void TakeWarnMsg(string warn, string detail, Exception ex)
         {
             string ext = "";
