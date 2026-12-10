@@ -110,8 +110,6 @@ namespace GameObjects
             TrainingMilitaryList = new MilitaryList();
             TransferArchitectureList = new ArchitectureList();
 
-            linkNodeRouteway = new Dictionary<LinkNode, Routeway>();
-
             //MayorID = -1;
             //buildingFacility = -1;
             PathRoutewayID = -1;
@@ -4518,6 +4516,7 @@ namespace GameObjects
                     if (this.BelongedFaction.RoutewayPathAvail(nullable.Value, nullable2.Value, hasEnd))
                     {
                         Routeway routeway = this.CreateRouteway(this.BelongedFaction.GetCurrentRoutewayPath());
+                        if (routeway == null) return null;
                         routeway.DestinationArchitecture = node.A;
                         if (hasEnd)
                         {
@@ -4550,6 +4549,7 @@ namespace GameObjects
                 if (this.BelongedFaction.RoutewayPathAvail(nullable.Value, nullable2.Value, true))
                 {
                     Routeway routeway = this.CreateRouteway(this.BelongedFaction.GetCurrentRoutewayPath());
+                    if (routeway == null) return null;
                     routeway.DestinationArchitecture = des;
                     routeway.EndArchitecture = des;
                     return routeway;
@@ -5635,6 +5635,9 @@ namespace GameObjects
 
         public Routeway CreateRouteway(List<Point> pointlist)
         {
+            if (pointlist == null || pointlist.Count == 0 || this.BelongedFaction == null)
+                return null;
+
             int num2;
             Routeway routeway = new Routeway();
             routeway.ID = Session.Current.Scenario.Routeways.GetFreeGameObjectID();
@@ -5649,7 +5652,6 @@ namespace GameObjects
                 routeway.BelongedFaction = this.BelongedFaction;
             }           
             this.Routeways.Add(routeway);
-            Session.Current.Scenario.Routeways.Add(routeway);
             GameArea routewayStartPoints = this.GetRoutewayStartPoints();
             int num = 0;
             for (num2 = 0; num2 < pointlist.Count; num2++)
@@ -8896,7 +8898,7 @@ namespace GameObjects
         {
             foreach (Routeway routeway in this.Routeways)
             {
-                if ((routeway.DestinationArchitecture == node.A) && (!hasEnd || (routeway.EndArchitecture == node.A)))
+                if (routeway.DestinationArchitecture == node.A && (!hasEnd || routeway.EndArchitecture == node.A) && routeway.LastPoint != null)
                 {
                     return routeway;
                 }
@@ -9465,24 +9467,18 @@ namespace GameObjects
 
         public bool HasRouteway(LinkNode node, bool hasEnd)
         {
-            float rate = 1f;
-            foreach (Routeway routeway in this.Routeways)
-            {
-                if (((routeway.DestinationArchitecture == node.A) && (!hasEnd || (routeway.EndArchitecture == node.A))) && (routeway.LastPoint.ConsumptionRate <= this.BelongedFaction.RoutewayPathBuilder.ConsumptionMax))
-                {
-                    return true;
-                }
-            }
-            return this.FindRouteway(node, hasEnd, out rate);
+            return this.HasRouteway(node, hasEnd, out _);
         }
 
         public bool HasRouteway(LinkNode node, bool hasEnd, out float rate)
         {
             foreach (Routeway routeway in this.Routeways)
             {
-                if (((routeway.DestinationArchitecture == node.A) && (!hasEnd || (routeway.EndArchitecture == node.A))) && (routeway.LastPoint.ConsumptionRate <= this.BelongedFaction.RoutewayPathBuilder.ConsumptionMax))
+                var lastPoint = routeway.LastPoint;
+                if (routeway.DestinationArchitecture == node.A && (!hasEnd || routeway.EndArchitecture == node.A) &&
+                    lastPoint != null && lastPoint.ConsumptionRate <= this.BelongedFaction.RoutewayPathBuilder.ConsumptionMax)
                 {
-                    rate = routeway.LastPoint.ConsumptionRate;
+                    rate = lastPoint.ConsumptionRate;
                     return true;
                 }
             }
@@ -10922,7 +10918,6 @@ namespace GameObjects
         }
 
         private bool ignoreReserve = false;
-        private Dictionary<LinkNode, Routeway> linkNodeRouteway = new Dictionary<LinkNode, Routeway>();
         private void OffensiveCampaign()
         {
             DateTime beforeStart = DateTime.UtcNow;
@@ -11076,13 +11071,7 @@ namespace GameObjects
                             }
                         }
 
-                        Routeway rw;
-                        if (!linkNodeRouteway.TryGetValue(i, out rw))
-                        {
-                            rw = this.GetRouteway(i, true);
-                            linkNodeRouteway.Add(i, rw);
-                        }
-
+                        Routeway rw = this.GetRouteway(i, true);
                         if (rw == null)
                         {
                             continue;
@@ -11156,8 +11145,8 @@ namespace GameObjects
                     if (this.BelongedFaction.IsArchitectureKnown(wayToTarget.A))
                     {
                             Routeway routeway = this.GetRouteway(wayToTarget, true);
-
-                            if (routeway == null)
+                            var lastPoint = routeway?.LastPoint;
+                            if (lastPoint == null)
                             {
                                 this.PlanArchitecture = null;
                             }
@@ -11168,7 +11157,7 @@ namespace GameObjects
                                 {
                                     this.PlanArchitecture = bypass;
                                 }
-                                else if (Session.GlobalVariables.LiangdaoXitong && (routeway.LastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) > this.Fund)
+                                else if (Session.GlobalVariables.LiangdaoXitong && (lastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) > this.Fund)
                                 {
                                     routeway.Building = false;
                                     this.PlanArchitecture = wayToTarget.A;
@@ -11181,7 +11170,7 @@ namespace GameObjects
                                         routeway.Building = false;
                                         this.PlanArchitecture = wayToTarget.A;
                                     }
-                                    else if (Session.GlobalVariables.LiangdaoXitong && (routeway.LastPoint.ConsumptionRate >= 0.1f) && (((int)(routeway.Length * (routeway.LastPoint.ConsumptionRate + 0.2f))) > routeway.LastActivePointIndex))
+                                    else if (Session.GlobalVariables.LiangdaoXitong && (lastPoint.ConsumptionRate >= 0.1f) && (((int)(routeway.Length * (lastPoint.ConsumptionRate + 0.2f))) > routeway.LastActivePointIndex))
                                     {
                                         routeway.Building = true;
                                         this.PlanArchitecture = wayToTarget.A;

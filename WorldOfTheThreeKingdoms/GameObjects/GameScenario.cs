@@ -2570,6 +2570,9 @@ namespace GameObjects
         {
             foreach (Routeway routeway in this.Routeways)
             {
+                // Older saves could omit the owner of a route outside the faction's route list.
+                if (routeway.BelongedFaction == null)
+                    routeway.BelongedFaction = routeway.StartArchitecture?.BelongedFaction;
                 routeway.RefreshRoutewayPointsData();
             }
         }
@@ -3505,7 +3508,11 @@ namespace GameObjects
                 }
             }
 
-            foreach(Routeway routeway in Routeways)
+            // Older saves can contain two copies of an AI route with the same ID.
+            var routewayIds = new HashSet<int>();
+            Routeways.GameObjects.RemoveAll(item => !(item is Routeway route) ||
+                route.RoutePoints?.Last?.Value == null || !routewayIds.Add(route.ID));
+            foreach (Routeway routeway in Routeways)
             {
                 List<string> e = new List<string>();
 
@@ -4889,12 +4896,10 @@ namespace GameObjects
 
             foreach (Routeway routeway in this.Routeways)
             {
-                if ((routeway.StartArchitecture != null) && ((routeway.Building || (routeway.LastActivePointIndex >= 0)) || (routeway.StartArchitecture.BelongedSection == null || (!routeway.StartArchitecture.BelongedSection.AIDetail.AutoRun && this.IsPlayer(routeway.StartArchitecture.BelongedFaction)))))
-                {
-                    routeway.StartArchitectureString = (routeway.StartArchitecture != null) ? routeway.StartArchitecture.ID : -1;
-                    routeway.EndArchitectureString = (routeway.EndArchitecture != null) ? routeway.EndArchitecture.ID : -1;
-                    routeway.DestinationArchitectureString = (routeway.DestinationArchitecture != null) ? routeway.DestinationArchitecture.ID : -1;
-                }
+                routeway.StartArchitectureString = routeway.StartArchitecture?.ID ?? -1;
+                routeway.EndArchitectureString = routeway.EndArchitecture?.ID ?? -1;
+                routeway.DestinationArchitectureString = routeway.DestinationArchitecture?.ID ?? -1;
+                routeway.BelongedFactionString = routeway.BelongedFaction?.ID ?? -1;
             }
 
             foreach (Military military in this.Militaries)
