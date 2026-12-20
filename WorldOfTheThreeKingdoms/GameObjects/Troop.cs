@@ -10789,6 +10789,16 @@ namespace GameObjects
             this.Leader = person;
         }
 
+        // 伤害和计策可能在 TroopLayer.Draw 中结算，即使部队在屏幕外。
+        internal bool HasPendingBattleEffects
+        {
+            get
+            {
+                return this.TroopDamageList.Count > 0 || this.ArchitectureDamageList.Count > 0 ||
+                    ((this.StratagemApplyed || this.WaitForDeepChaos) && this.CurrentStratagem != null);
+            }
+        }
+
         public void SetNotShowing()
         {
             this.Action = TroopAction.Stop;
@@ -10950,6 +10960,7 @@ namespace GameObjects
                 this.MovabilityLeft = -1;
             }
             this.ArchitectureDamageList.Add(damage);
+            Interlocked.Increment(ref animationStartVersion);
         }
 
         public void StartAttackTroop(Troop troop, TroopDamage damage, bool area)
@@ -11045,12 +11056,14 @@ namespace GameObjects
                 this.OperationDone = false;
             }
             this.TroopDamageList.Add(damage);
+            Interlocked.Increment(ref animationStartVersion);
         }
 
         private void StartCastSelf()
         {
             this.operationDone = true;
             this.StratagemApplyed = true;
+            Interlocked.Increment(ref animationStartVersion);
 
             if ((Session.Current.Scenario.IsKnownToAnyPlayer(this))&&Session.MainGame.mainGameScreen.TileInScreen(this.position))
             {
@@ -11082,6 +11095,7 @@ namespace GameObjects
             {
                 this.operationDone = true;
                 this.StratagemApplyed = true;
+                Interlocked.Increment(ref animationStartVersion);
 
                 if ((Session.Current.Scenario.IsKnownToAnyPlayer(this) || Session.Current.Scenario.IsKnownToAnyPlayer(troop))&& Session.MainGame.mainGameScreen.TileInScreen(this.position))
                 {
