@@ -3597,6 +3597,38 @@ namespace GameObjects
             return ((((!troop.Destroyed && troop.CounterOffence) && (this.BeCountered && (troop.Offence > 0))) && (!this.BaseNoCounterAttack && !this.NoCounterAttack)) && troop.OffenceArea.HasPoint(position));
         }
 
+        // 出征人数包含主将，不含俘虏。读档和重建现有部队时保留原名单。
+        public const int MaxDeploymentOfficers = 5;
+
+        internal static void AddPreferredOfficers(GameObjectList officers, Person leader, Architecture from)
+        {
+            if (leader == null || officers.Count >= MaxDeploymentOfficers) return;
+            var available = from.Persons;
+            foreach (Person person in leader.preferredTroopPersons)
+            {
+                if (available.HasGameObject(person) && !officers.HasGameObject(person))
+                {
+                    officers.Add(person);
+                    if (officers.Count >= MaxDeploymentOfficers) break;
+                }
+            }
+        }
+
+        // 超员时保留指定主将和名单中靠前的副将，不修改原名单或未出征人物的状态。
+        private static GameObjectList LimitDeploymentOfficers(GameObjectList persons, Person leader)
+        {
+            if (persons == null || persons.Count <= MaxDeploymentOfficers) return persons;
+            var officers = new PersonList();
+            if (leader != null) officers.Add(leader);
+            foreach (Person person in persons)
+            {
+                if (officers.HasGameObject(person)) continue;
+                officers.Add(person);
+                if (officers.Count >= MaxDeploymentOfficers) break;
+            }
+            return officers;
+        }
+
         public static Troop Create(Architecture from, GameObjectList persons, Person leader, Military military, int food, Point position)
         {
             Troop troop = new Troop();
@@ -3604,7 +3636,7 @@ namespace GameObjects
             troop.realDestination = position;
             troop.StartingArchitecture = from;
             troop.ID = Session.Current.Scenario.Troops.GetFreeGameObjectID();
-            foreach (Person p in persons.GetList())
+            foreach (Person p in LimitDeploymentOfficers(persons, leader).GetList())
             {
                 troop.persons.Add(p);
                 p.LocationTroop = troop;
@@ -3693,6 +3725,7 @@ namespace GameObjects
             troop.Simulating = true;
             if (persons != null)
             {
+                persons = LimitDeploymentOfficers(persons, persons[0] as Person);
                 foreach (Person person in persons)
                 {
                     person.LocationTroop = troop;
@@ -3725,6 +3758,7 @@ namespace GameObjects
             troop.Simulating = true;
             troop.TechnologyIncrement = architecture.Technology / 50;
             troop.StartingArchitecture = architecture;
+            persons = LimitDeploymentOfficers(persons, Leader);
             if (persons != null)
             {
                 foreach (Person person in persons)

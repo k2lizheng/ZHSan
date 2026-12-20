@@ -1622,13 +1622,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         continue;
                     }
                     persons.Add(leader);
-                    foreach (Person p in leader.preferredTroopPersons)
-                    {
-                        if (this.CurrentArchitecture.Persons.HasGameObject(p) && !persons.HasGameObject(p))
-                        {
-                            persons.Add(p);
-                        }
-                    }
+                    Troop.AddPreferredOfficers(persons, leader, this.CurrentArchitecture);
                     Point point = Session.Current.Scenario.GetClosestPoint(this.CurrentArchitecture.GetAllAvailableArea(false),position);
 
                     this.CurrentTroop = this.CurrentArchitecture.CreateTroop(persons, leader, military, this.CurrentArchitecture.Food>military.FoodMax? military.FoodMax:0, point);

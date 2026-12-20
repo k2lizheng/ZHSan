@@ -406,6 +406,24 @@ namespace TabListPlugin
             }
         }
 
+        // 全选保留已勾选的人物，反选则从原先未勾选的行中选取。
+        private void SelectRowsWithinLimit(bool invert)
+        {
+            int count = invert ? 0 : this.gameObjectList.GetSelectedList().Count;
+            foreach (GameObject item in this.gameObjectList)
+            {
+                if (item.Selected)
+                {
+                    if (invert) item.Selected = false;
+                }
+                else if (this.SelectedItemMaxCount <= 0 || count < this.SelectedItemMaxCount)
+                {
+                    item.Selected = true;
+                    count++;
+                }
+            }
+        }
+
         private void screen_OnMouseLeftDown(Point position)
         {
             //有時滑動滾動條時點到按鈕範圍，縮小點，以後看有沒更完美的修正辦法
@@ -440,14 +458,11 @@ namespace TabListPlugin
                                             this.SelectingBool = gameObjectByPosition.Selected;
                                         }
 
-                                        this.SelectedItemList = this.gameObjectList.GetSelectedList();
                                         if (Session.MainGame.mainGameScreen.KeyState.IsKeyDown(Microsoft.Xna.Framework.Input.Keys.LeftControl))
                                         {
-                                            foreach (GameObject g in this.gameObjectList)
-                                            {
-                                                g.Selected = !g.Selected;
-                                            }
+                                            this.SelectRowsWithinLimit(true);
                                         }
+                                        this.SelectedItemList = this.gameObjectList.GetSelectedList();
                                     }
                                     else
                                     {
@@ -490,22 +505,15 @@ namespace TabListPlugin
                 {
                     SellectAllTexture = CacheManager.GetTempTexture(@"Content\Textures\GameComponents\TabList\Data\CheckBoxSelected.png");
                     selectallstring = "取消全选";
-                    foreach (GameObject g in this.gameObjectList)
-                    {
-                        g.Selected = true;
-                    }
-                    this.ResetEditableTextures();
+                    this.SelectRowsWithinLimit(false);
                 }
                 else
                 {
                     SellectAllTexture = CacheManager.GetTempTexture(@"Content\Textures\GameComponents\TabList\Data\CheckBox.png");
                     selectallstring = " 全 选 ";
-                    foreach (GameObject g in this.gameObjectList)
-                    {
-                        g.Selected = false;
-                    }
-                    this.ResetEditableTextures();
+                    this.gameObjectList.ClearSelected();
                 }
+                this.RefreshEditable();
             }
 
         }

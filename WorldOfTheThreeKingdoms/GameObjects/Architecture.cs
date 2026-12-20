@@ -1087,6 +1087,7 @@ namespace GameObjects
                 }
             }
 
+            if (result.Count >= Troop.MaxDeploymentOfficers) return result;
             GameObjectList pl = this.MovablePersons;
             pl.PropertyName = "SubFightingForce";
             pl.IsNumber = true;
@@ -1102,6 +1103,7 @@ namespace GameObjects
                 {
                     person.Selected = true;
                     result.Add(person);
+                    if (result.Count >= Troop.MaxDeploymentOfficers) break;
                 }
             }
             /*

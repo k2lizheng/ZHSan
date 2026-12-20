@@ -90,22 +90,6 @@ namespace CreateTroopPlugin
         private bool shezhizijin = false;
 
 
-        private void AddLeaderPreferredPersons()
-        {
-            if (this.CreatingLeader == null) return;
-            if (this.CreatingLeader.preferredTroopPersons.Count > 0)
-            {
-                foreach (Person p in this.CreatingLeader.preferredTroopPersons)
-                {
-                    if (this.CreatingArchitecture.Persons.GameObjects.Contains(p) && !this.CreatingPersons.GameObjects.Contains(p))
-                    {
-                        this.CreatingPersons.Add(p);
-                    }
-                }
-            }
-        }
-
-
         private void AfterSelectMilitary()
         {
             this.CreatingTroop.SetArmy(this.CreatingMilitary);
@@ -175,7 +159,7 @@ namespace CreateTroopPlugin
                 this.CreatingLeader = this.CreatingMilitary.Leader;
             }
 
-            this.AddLeaderPreferredPersons();
+            Troop.AddPreferredOfficers(this.CreatingPersons, this.CreatingLeader, this.CreatingArchitecture);
         }
 
         internal void Draw()
@@ -455,12 +439,12 @@ namespace CreateTroopPlugin
                     text.Text.Text = StaticMethods.GetPropertyValue(this.CreatingTroop, text.PropertyName).ToString();
                 }
                 this.OtherPersonText.Clear();
-                this.OtherPersonText.AddText("其他人物", this.OtherPersonText.TitleColor);
+                this.OtherPersonText.AddText("副将", this.OtherPersonText.TitleColor);
                 this.OtherPersonText.AddNewLine();
                 if (this.CreatingTroop.PersonCount > 0)
                 {
                     int num = this.CreatingTroop.PersonCount - 1;
-                    this.OtherPersonText.AddText(num.ToString() + "人", this.OtherPersonText.SubTitleColor);
+                    this.OtherPersonText.AddText(num + "/" + (Troop.MaxDeploymentOfficers - 1) + "人", this.OtherPersonText.SubTitleColor);
                     this.OtherPersonText.AddNewLine();
                     foreach (Person person in this.CreatingTroop.Persons)
                     {
@@ -868,7 +852,8 @@ namespace CreateTroopPlugin
 
         private void SelectPersons()
         {            
-            this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.Architecture_PersonToTroop, false, true, true, true, this.CreatingArchitecture.Persons, this.CreatingPersons, "出征人物", "");
+            this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.Architecture_PersonToTroop, false, true, true, true, this.CreatingArchitecture.Persons, this.CreatingPersons, "出征人物（含主将最多" + Troop.MaxDeploymentOfficers + "人）", "");
+            this.TabListPlugin.SetSelectedItemMaxCount(Troop.MaxDeploymentOfficers);
             this.GameFramePlugin.SetOKFunction(delegate {
                 if (this.CreatingPersons != null)
                 {
