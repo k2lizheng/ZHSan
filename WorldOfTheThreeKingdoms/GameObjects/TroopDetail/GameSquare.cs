@@ -10,6 +10,8 @@ namespace GameObjects.TroopDetail
         private int g;
         private int h;
         public int Index = -1;
+        internal int Priority;
+        internal int? StraightCost;
         public GameSquare Parent = null;
         public int PenalizedCost;
         public Point Position;
