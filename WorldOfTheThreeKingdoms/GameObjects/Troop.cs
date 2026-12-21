@@ -1364,53 +1364,6 @@ namespace GameObjects
             bool flag = false;
             bool hasTargetTroopFlag = false;
             bool hasUnAttackableTroop = false;
-            GameArea dayArea = new GameArea(this.ViewArea);
-            if (this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Defensive)
-            {
-                foreach (Point p in this.StartingArchitecture.LongViewArea.Area)
-                {
-                    if (!dayArea.Area.Contains(p))
-                    {
-                        dayArea.AddPoint(p);
-                    }
-                }
-            }
-            /*GameArea dayArea = this.GetDayArea(1);
-            if (dayArea.Count <= 10)
-            {
-                if (this.ViewArea.Count > 10)
-                {
-                    dayArea = this.ViewArea;
-                }
-                else
-                {
-                    dayArea = this.GetDayArea(2);
-                    dayArea.AddPoint(this.Position);
-                }
-            }
-            else
-            {
-                dayArea.AddPoint(this.Position);
-            }*/
-
-            // legion did not see will arch, do not see an enemy
-            /*if (!this.IsRobber && !this.ViewingWillArchitecture && this.Army.Kind.Type != MilitaryType.水军 && this.Morale > 0x4b && this.BelongedLegion.Kind == LegionKind.Offensive && 
-                this.WillArchitecture.BelongedFaction != this.BelongedFaction && !this.HasHostileTroopInView() && !this.BelongedLegion.HasTroopViewingWillArchitecture && 
-                this.WillArchitecture.BelongedFaction != null)
-            {
-                foreach (Point point in dayArea.Area)
-                {
-                    moveCreditByPosition = this.GetMoveCreditByPosition(point);
-                    if (moveCreditByPosition != null)
-                    {
-                        list.Add(moveCreditByPosition);
-                        if (moveCreditByPosition.Credit > credit)
-                        {
-                            credit = moveCreditByPosition.Credit;
-                        }
-                    }
-                }
-            }*/
             this.OffenceOnlyBeforeMoveFlag = false;
 
             if (this.BelongedLegion != null && this.BelongedLegion.PreferredRouteway != null && 
@@ -1430,17 +1383,32 @@ namespace GameObjects
                 return true;
             }
 
-            Dictionary<Point, CreditPack> positionCredits = new Dictionary<Point, CreditPack>();
-            foreach (Point point in dayArea.Area)
+            // 保留视野顺序，避免改变同分选择和随机数调用顺序。
+            var candidates = new List<Point>(this.ViewArea.Area);
+            if (this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Defensive)
             {
-                positionCredits.Add(point, this.GetCreditByPosition(point));
+                var seen = new HashSet<Point>(candidates);
+                foreach (Point p in this.StartingArchitecture.LongViewArea.Area)
+                {
+                    if (seen.Add(p)) candidates.Add(p);
+                }
             }
 
-            foreach (Point point in dayArea.Area)
+            // 仅在本轮基础评分中复用包围情况，战法模拟会改变部队属性。
+            var surroundCredits = new Dictionary<Point, int>();
+            var positionCredits = new List<CreditPack>(candidates.Count);
+            foreach (Point point in candidates)
             {
-                if (this.BelongedLegion == null || (this.BelongedLegion.TakenPositions.IndexOf(point) < 0))
+                positionCredits.Add(this.GetCreditByPosition(point, surroundCredits));
+            }
+
+            var taken = this.BelongedLegion == null || this.BelongedLegion.TakenPositions.Count == 0
+                ? null : new HashSet<Point>(this.BelongedLegion.TakenPositions);
+            foreach (CreditPack candidate in positionCredits)
+            {
+                if (taken == null || !taken.Contains(candidate.Position))
                 {
-                    moveCreditByPosition = positionCredits[point];
+                    moveCreditByPosition = candidate;
                     if (!hasTargetTroopFlag)
                     {
                         hasTargetTroopFlag = moveCreditByPosition.TargetTroop != null;
@@ -1456,9 +1424,6 @@ namespace GameObjects
                     }
                 }
             }
-            Point? nullable = null;
-            Point? nullable2 = null;
-            Session.Current.Scenario.GetClosestPointsBetweenTwoAreas(dayArea, this.WillArchitecture.ArchitectureArea, out nullable, out nullable2);
             if ((this.CurrentStunt != null) || (GameObject.Random(this.Stunts.Count + 3) < 3))
             {
                 if (hasTargetTroopFlag && ((credit < 500) || (GameObject.Chance(this.Combativity) && GameObject.Chance(90))))
@@ -1476,7 +1441,7 @@ namespace GameObjects
                             foreach (Troop troop in hostileTroopList)
                             {
                                 Point point = troop.Position;
-                                if (((!nullable.HasValue || hasTargetTroopFlag) || (nullable.Value == point)) && ((this.BelongedLegion == null) || (this.BelongedLegion.TakenPositions.IndexOf(point) < 0)))
+                                if (this.BelongedLegion == null || !this.BelongedLegion.TakenPositions.Contains(point))
                                 {
                                     moveCreditByPosition = GetCreditByPosition(point);
                                     foreach (KeyValuePair<Condition, float> weight in method.AIConditionWeightSelf)
@@ -1608,11 +1573,11 @@ namespace GameObjects
             if (this.OffenceOnlyBeforeMove && ((credit <= 0) || ((credit < 100) && GameObject.Chance(100 - credit))))
             {
                 this.OffenceOnlyBeforeMoveFlag = true;
-                foreach (Point point in dayArea.Area)
+                foreach (CreditPack candidate in positionCredits)
                 {
-                    if ((this.BelongedLegion == null) || (this.BelongedLegion.TakenPositions.IndexOf(point) < 0))
+                    if (this.BelongedLegion == null || !this.BelongedLegion.TakenPositions.Contains(candidate.Position))
                     {
-                        moveCreditByPosition = positionCredits[point];
+                        moveCreditByPosition = candidate;
                         list.Add(moveCreditByPosition);
                         hasTargetTroopFlag = moveCreditByPosition.TargetTroop != null;
                         hasUnAttackableTroop = moveCreditByPosition.HasUnAttackableTroop;
@@ -3597,6 +3562,38 @@ namespace GameObjects
             return ((((!troop.Destroyed && troop.CounterOffence) && (this.BeCountered && (troop.Offence > 0))) && (!this.BaseNoCounterAttack && !this.NoCounterAttack)) && troop.OffenceArea.HasPoint(position));
         }
 
+        // 出征人数包含主将，不含俘虏。读档和重建现有部队时保留原名单。
+        public const int MaxDeploymentOfficers = 5;
+
+        internal static void AddPreferredOfficers(GameObjectList officers, Person leader, Architecture from)
+        {
+            if (leader == null || officers.Count >= MaxDeploymentOfficers) return;
+            var available = from.Persons;
+            foreach (Person person in leader.preferredTroopPersons)
+            {
+                if (available.HasGameObject(person) && !officers.HasGameObject(person))
+                {
+                    officers.Add(person);
+                    if (officers.Count >= MaxDeploymentOfficers) break;
+                }
+            }
+        }
+
+        // 超员时保留指定主将和名单中靠前的副将，不修改原名单或未出征人物的状态。
+        private static GameObjectList LimitDeploymentOfficers(GameObjectList persons, Person leader)
+        {
+            if (persons == null || persons.Count <= MaxDeploymentOfficers) return persons;
+            var officers = new PersonList();
+            if (leader != null) officers.Add(leader);
+            foreach (Person person in persons)
+            {
+                if (officers.HasGameObject(person)) continue;
+                officers.Add(person);
+                if (officers.Count >= MaxDeploymentOfficers) break;
+            }
+            return officers;
+        }
+
         public static Troop Create(Architecture from, GameObjectList persons, Person leader, Military military, int food, Point position)
         {
             Troop troop = new Troop();
@@ -3604,7 +3601,7 @@ namespace GameObjects
             troop.realDestination = position;
             troop.StartingArchitecture = from;
             troop.ID = Session.Current.Scenario.Troops.GetFreeGameObjectID();
-            foreach (Person p in persons.GetList())
+            foreach (Person p in LimitDeploymentOfficers(persons, leader).GetList())
             {
                 troop.persons.Add(p);
                 p.LocationTroop = troop;
@@ -3693,6 +3690,7 @@ namespace GameObjects
             troop.Simulating = true;
             if (persons != null)
             {
+                persons = LimitDeploymentOfficers(persons, persons[0] as Person);
                 foreach (Person person in persons)
                 {
                     person.LocationTroop = troop;
@@ -3725,6 +3723,7 @@ namespace GameObjects
             troop.Simulating = true;
             troop.TechnologyIncrement = architecture.Technology / 50;
             troop.StartingArchitecture = architecture;
+            persons = LimitDeploymentOfficers(persons, Leader);
             if (persons != null)
             {
                 foreach (Person person in persons)
@@ -5272,7 +5271,19 @@ namespace GameObjects
             return num;
         }
 
-        private CreditPack GetCreditByPosition(Point position)
+        private int GetCachedSurroundingCredit(Troop target, Dictionary<Point, int> cache)
+        {
+            if (cache == null) return GetSurroundingCredit(target);
+            int credit;
+            if (!cache.TryGetValue(target.Position, out credit))
+            {
+                credit = GetSurroundingCredit(target);
+                cache.Add(target.Position, credit);
+            }
+            return credit;
+        }
+
+        private CreditPack GetCreditByPosition(Point position, Dictionary<Point, int> surroundCredits = null)
         {
             int num = -2147483648;
             bool flag = false;
@@ -5284,17 +5295,18 @@ namespace GameObjects
             {
                 foreach (Point point2 in this.GetOffenceArea(position).Area)
                 {
-                    if (((this.BelongedFaction == null) || this.BelongedFaction.IsPositionKnown(point2)) || Session.Current.Scenario.PositionIsArchitecture(point2))
+                    bool known = this.BelongedFaction == null || this.BelongedFaction.IsPositionKnown(point2);
+                    if (known || Session.Current.Scenario.PositionIsArchitecture(point2))
                     {
                         int attackArchitecutreCredit;
                         Troop troopByPositionNoCheck;
                         int simpleDistance;
                         int surroundingCredit;
-                        int num2 = Session.Current.Scenario.GetSimpleDistance(position, point2) * 10;
                         Architecture architectureByPositionNoCheck = Session.Current.Scenario.GetArchitectureByPositionNoCheck(point2);
                         if ((((architectureByPositionNoCheck != null) && (architectureByPositionNoCheck.Endurance > 0)) && (architectureByPositionNoCheck == this.WillArchitecture)) && !this.IsFriendly(architectureByPositionNoCheck.BelongedFaction))
                         {
                             flag = true;
+                            int num2 = Session.Current.Scenario.GetSimpleDistance(position, point2) * 10;
                             attackArchitecutreCredit = this.GetAttackArchitecutreCredit(architectureByPositionNoCheck);
                             if ((this.ViewingHostileTroopCount > 0) || GameObject.Chance(33))
                             {
@@ -5313,7 +5325,7 @@ namespace GameObjects
                                 architecture = architectureByPositionNoCheck;
                                 zero = point2;
                             }
-                            if ((this.BelongedFaction == null) || this.BelongedFaction.IsPositionKnown(point2))
+                            if (known)
                             {
                                 troopByPositionNoCheck = Session.Current.Scenario.GetTroopByPositionNoCheck(point2);
                                 if ((troopByPositionNoCheck != null) && !this.IsFriendly(troopByPositionNoCheck.BelongedFaction))
@@ -5337,7 +5349,7 @@ namespace GameObjects
                                                 attackArchitecutreCredit /= 2;
                                             }
                                         }
-                                        surroundingCredit = this.GetSurroundingCredit(troopByPositionNoCheck) * Session.GlobalVariables.SurroundFactor;
+                                        surroundingCredit = this.GetCachedSurroundingCredit(troopByPositionNoCheck, surroundCredits) * Session.GlobalVariables.SurroundFactor;
                                         if (surroundingCredit > 0 && !troopByPositionNoCheck.StuntAvoidSurround)
                                         {
                                             attackArchitecutreCredit += surroundingCredit * (100 - troopByPositionNoCheck.AvoidSurroundedChance);
@@ -5361,7 +5373,7 @@ namespace GameObjects
                                 }
                             }
                         }
-                        else if ((this.BelongedFaction == null) || this.BelongedFaction.IsPositionKnown(point2))
+                        else if (known)
                         {
                             troopByPositionNoCheck = Session.Current.Scenario.GetTroopByPositionNoCheck(point2);
                             if (((troopByPositionNoCheck != null) && !this.IsFriendly(troopByPositionNoCheck.BelongedFaction)) && (troopByPositionNoCheck.Status != TroopStatus.埋伏))
@@ -5384,12 +5396,12 @@ namespace GameObjects
                                         attackArchitecutreCredit /= 2;
                                     }
                                 }
-                                surroundingCredit = this.GetSurroundingCredit(troopByPositionNoCheck) * Session.GlobalVariables.SurroundFactor;
+                                surroundingCredit = this.GetCachedSurroundingCredit(troopByPositionNoCheck, surroundCredits) * Session.GlobalVariables.SurroundFactor;
                                 if (surroundingCredit > 0 && !troopByPositionNoCheck.StuntAvoidSurround)
                                 {
                                     attackArchitecutreCredit += surroundingCredit * (100 - troopByPositionNoCheck.AvoidSurroundedChance);
                                 }
-                                attackArchitecutreCredit += num2;
+                                attackArchitecutreCredit += Session.Current.Scenario.GetSimpleDistance(position, point2) * 10;
                                 if (((this.WillArchitecture != null) && (this.WillArchitecture.BelongedFaction != this.BelongedFaction)) && (this.WillArchitecture.BelongedFaction != troopByPositionNoCheck.BelongedFaction))
                                 {
                                     attackArchitecutreCredit /= 2;
@@ -10755,6 +10767,16 @@ namespace GameObjects
             this.Leader = person;
         }
 
+        // 伤害和计策可能在 TroopLayer.Draw 中结算，即使部队在屏幕外。
+        internal bool HasPendingBattleEffects
+        {
+            get
+            {
+                return this.TroopDamageList.Count > 0 || this.ArchitectureDamageList.Count > 0 ||
+                    ((this.StratagemApplyed || this.WaitForDeepChaos) && this.CurrentStratagem != null);
+            }
+        }
+
         public void SetNotShowing()
         {
             this.Action = TroopAction.Stop;
@@ -10916,6 +10938,7 @@ namespace GameObjects
                 this.MovabilityLeft = -1;
             }
             this.ArchitectureDamageList.Add(damage);
+            Interlocked.Increment(ref animationStartVersion);
         }
 
         public void StartAttackTroop(Troop troop, TroopDamage damage, bool area)
@@ -11011,12 +11034,14 @@ namespace GameObjects
                 this.OperationDone = false;
             }
             this.TroopDamageList.Add(damage);
+            Interlocked.Increment(ref animationStartVersion);
         }
 
         private void StartCastSelf()
         {
             this.operationDone = true;
             this.StratagemApplyed = true;
+            Interlocked.Increment(ref animationStartVersion);
 
             if ((Session.Current.Scenario.IsKnownToAnyPlayer(this))&&Session.MainGame.mainGameScreen.TileInScreen(this.position))
             {
@@ -11048,6 +11073,7 @@ namespace GameObjects
             {
                 this.operationDone = true;
                 this.StratagemApplyed = true;
+                Interlocked.Increment(ref animationStartVersion);
 
                 if ((Session.Current.Scenario.IsKnownToAnyPlayer(this) || Session.Current.Scenario.IsKnownToAnyPlayer(troop))&& Session.MainGame.mainGameScreen.TileInScreen(this.position))
                 {

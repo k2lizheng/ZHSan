@@ -67,7 +67,7 @@ namespace GameObjects
         private bool CheckAmbushList()
         {
             Troop gameObject = null;
-            int count = this.AmbushList.Count;
+            if (this.AmbushList.Count == 0) return false;
             foreach (Troop troop2 in this.AmbushList)
             {
                 if (troop2.ToDoCombatAction())
@@ -80,8 +80,9 @@ namespace GameObjects
                     }
                 }
             }
+            if (gameObject == null) return false;
             this.AmbushList.Remove(gameObject);
-            return (gameObject != null);
+            return true;
         }
 
 #pragma warning disable CS0108 // 'TroopListWithQueue.Clear()' hides inherited member 'GameObjectList.Clear()'. Use the new keyword if hiding was intended.
@@ -118,7 +119,8 @@ namespace GameObjects
             }
             else if (!this.CheckAmbushList())
             {
-                Queue<Troop> queue = new Queue<Troop>();
+                // 单支部队可直接排到队尾，多支部队仍在本批处理完后统一入队。
+                Queue<Troop> queue = this.CurrentQueue.Count > 1 ? new Queue<Troop>() : this.troopQueue;
                 if ((this.CurrentQueue.Count == 0) && (this.troopQueue.Count > 0))
                 {
                     this.CurrentQueue.Enqueue(this.troopQueue.Dequeue());
@@ -191,7 +193,7 @@ namespace GameObjects
                         }
                     }
                 }
-                while (queue.Count > 0)
+                while (queue != this.troopQueue && queue.Count > 0)
                 {
                     this.troopQueue.Enqueue(queue.Dequeue());
                 }

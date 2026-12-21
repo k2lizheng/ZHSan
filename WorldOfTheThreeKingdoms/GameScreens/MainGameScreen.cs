@@ -1490,8 +1490,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             var troops = scenario.Troops;
             int animationStartVersion = Troop.AnimationStartVersion;
-            bool animating = troops.HasAnimatingTroop;
             int battleSpeed = Setting.Current.GlobalVariables.FastBattleSpeed;
+            bool animating = battleSpeed >= 2 ? troops.HasAnimatingTroop : troops.NeedsDrawBeforeNextStep;
             if (animating && battleSpeed >= 2)
             {
                 if (gameTime.ElapsedGameTime.TotalMilliseconds > Session.GlobalVariables.MaxTimeOfAnimationFrame - (10 - battleSpeed) * 2.5f)
@@ -1501,7 +1501,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 return true;
             }
 
-            int maxSteps = animating ? 1 : MaxTroopStepsPerUpdate;
+            int maxSteps = animating || battleSpeed >= 2 || Session.GlobalVariables.EnableResposiveThreading ||
+                !scenario.Date.IsRunning ? 1 : MaxTroopStepsPerUpdate;
             long deadline = Stopwatch.GetTimestamp() + TroopUpdateBudgetTicks;
             for (int step = 0; step < maxSteps; step++)
             {
@@ -1511,8 +1512,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     return false;
                 }
 
-                // Yield as soon as a step starts an animation or opens a dialog.
-                if (Troop.AnimationStartVersion != animationStartVersion ||
+                // 屏外攻击和计策也可能要等绘制时才能结算。
+                if (step + 1 == maxSteps || Troop.AnimationStartVersion != animationStartVersion ||
+                    scenario.Threading || !scenario.Date.IsRunning || !scenario.Factions.QueueEmpty ||
+                    this.viewMove != ViewMove.Stop || !base.EnableUpdate ||
                     this.PeekUndoneWork().Kind != UndoneWorkKind.None || Stopwatch.GetTimestamp() >= deadline)
                 {
                     break;

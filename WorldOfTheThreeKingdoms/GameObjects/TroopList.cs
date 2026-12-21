@@ -457,17 +457,26 @@ namespace GameObjects
 
         public bool HasAnimatingTroop
         {
-            get
+            get { return HasAnimationOrEffects(false); }
+        }
+
+        internal bool NeedsDrawBeforeNextStep
+        {
+            get { return HasAnimationOrEffects(true); }
+        }
+
+        private bool HasAnimationOrEffects(bool includePendingEffects)
+        {
+            foreach (Troop troop in base.GameObjects)
             {
-                foreach (Troop troop in base.GameObjects)
+                if (troop.Action != TroopAction.Stop || troop.ShowNumber ||
+                    troop.PreAction != TroopPreAction.无 || troop.WaitForDeepChaosFrameCount > 0 ||
+                    (includePendingEffects && troop.HasPendingBattleEffects))
                 {
-                    if ((((troop.Action != TroopAction.Stop) || troop.ShowNumber) || (troop.PreAction != TroopPreAction.无)) || (troop.WaitForDeepChaosFrameCount > 0))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
-                return false;
             }
+            return false;
         }
     }
 }
