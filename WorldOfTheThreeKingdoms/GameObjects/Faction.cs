@@ -2288,11 +2288,30 @@ namespace GameObjects
             }
         }
 
+        private OffensivePolicy campaignPolicy;
+
         private void AIArchitectures()
         {
+            var scenario = Session.Current.Scenario;
+            int level = scenario.OffensiveLevel;
+            OffensivePolicy policy = null;
+            if (level > 0 && !scenario.IsPlayer(this))
+            {
+                policy = campaignPolicy ?? (campaignPolicy = new OffensivePolicy());
+                policy.Begin(level);
+                // Index existing fronts once. Later cities also see this turn's departures.
+                if (level >= 2)
+                {
+                    foreach (Legion legion in Legions)
+                    {
+                        if (legion.Kind == LegionKind.Offensive && legion.WillArchitecture != null)
+                            policy.Add(legion.WillArchitecture.ID, legion.Troops.Count);
+                    }
+                }
+            }
             foreach (Architecture architecture in this.Architectures.GetRandomList())
             {
-                architecture.AI();
+                architecture.AI(policy);
             }
         }
 

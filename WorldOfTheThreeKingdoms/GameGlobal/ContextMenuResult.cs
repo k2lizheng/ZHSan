@@ -243,7 +243,8 @@ namespace GameGlobal
         YearTable_Year5,
         YearTable_OwnFaction,
         ChangeFaction,
-        Switch_SkyEyeSimpleNotification
+        Switch_SkyEyeSimpleNotification,
+        Monarch_OffensiveLevel
     }
 }
 

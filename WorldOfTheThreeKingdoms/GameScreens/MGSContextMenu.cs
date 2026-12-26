@@ -99,6 +99,29 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         }
 
 
+        private void ShowOffensiveLevel()
+        {
+            var scenario = Session.Current.Scenario;
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("电脑进攻性");
+            dialog.Clear();
+            string[] names = { "普通（原有规则）", "积极（更早出兵）", "凶猛（多城增援）", "群狼（持续围攻）" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                int level = i;
+                dialog.AddOption((scenario.OffensiveLevel == level ? "当前 " : "") + names[i], null, delegate
+                {
+                    if (scenario.OffensiveLevel == level) return;
+                    scenario.OffensiveLevel = level;
+                    scenario.JustSaved = false;
+                });
+            }
+            dialog.AddOption("关闭", null, delegate { });
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
         private void ShowOfficerCleanup()
         {
             var scenario = Session.Current.Scenario;
@@ -976,6 +999,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.DengYong, false, true, true, false, this.CurrentArchitecture.NoFactionOfficers, null, "登用", "");
                 break;
                 */
+                case ContextMenuResult.Monarch_OffensiveLevel:
+                    this.ShowOffensiveLevel();
+                    break;
+
                 case ContextMenuResult.Monarch_ZhaoXianBang_DismissOfficer: //遣散
                     this.ShowOfficerCleanup();
                     break;
