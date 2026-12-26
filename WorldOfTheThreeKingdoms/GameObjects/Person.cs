@@ -435,6 +435,9 @@ namespace GameObjects
         [DataMember(EmitDefaultValue = false)]
         public bool KeepVirtualOfficer { get; set; }
 
+        [DataMember(EmitDefaultValue = false)]
+        public bool ExcludeFromLegacyCleanup { get; internal set; }
+
         [DataMember]
         public int StrengthPotential { get; set; }
         [DataMember]
@@ -10017,6 +10020,7 @@ namespace GameObjects
         public static Person createChildren(Person father, Person mother)
         {
             Person r = HandleChildrenId(father);
+            r.ExcludeFromLegacyCleanup = true;
 
             if (Session.GlobalVariables.PersonNaturalDeath == true)
             {

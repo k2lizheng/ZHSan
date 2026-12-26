@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.Serialization;
+using System.Text.RegularExpressions;
 using GameObjects.PersonDetail;
 
 namespace GameObjects
@@ -19,9 +20,128 @@ namespace GameObjects
         // 必须有创建时写入的来源标记，同时满足独立始祖的条件。
         private static bool IsGeneratedOfficer(Person p)
         {
-            return p.GeneratedBySearchOrRecruitment && p.ID >= 25000 &&
+            return p.GeneratedBySearchOrRecruitment && IsIndependentOfficer(p);
+        }
+
+        private static bool IsIndependentOfficer(Person p)
+        {
+            return p.ID >= 25000 &&
                 p.Alive && p.Available && !p.IsGeneratedChildren &&
                 p.Father == null && p.Mother == null && p.Generation == 1 && p.Strain == p.ID;
+        }
+
+        internal static void RecordLegacyExclusions(GameScenario scenario, bool fromScenario)
+        {
+            // 仅明确保存为双亲均为 -1 才能参与旧档扫描。避免无效引用在读档后变成 null。
+            foreach (Person person in scenario.Persons)
+            {
+                if (person.ID < 25000 || person.GeneratedBySearchOrRecruitment) continue;
+                int father, mother;
+                if (fromScenario || person.IsGeneratedChildren ||
+                    !scenario.FatherIds.TryGetValue(person.ID, out father) || father != -1 ||
+                    !scenario.MotherIds.TryGetValue(person.ID, out mother) || mother != -1)
+                    person.ExcludeFromLegacyCleanup = true;
+            }
+        }
+
+        // 旧档仅允许单独手动扫描，绝不把推断结果写成新版本的来源标记。
+        internal sealed class LegacyScan
+        {
+            internal readonly PersonList Identified = new PersonList();
+            internal readonly PersonList Candidates = new PersonList();
+        }
+
+        private static readonly Regex Discovery = new Regex(
+            @"\A于([1-9][0-9]{0,3})年([1-9]|1[0-2])月在([^被。，\s]{1,32})被([^被。，\s]{1,32})发掘成才。");
+
+        internal LegacyScan ScanLegacy(GameScenario scenario, GameScenario original)
+        {
+            if (original == null || string.IsNullOrWhiteSpace(scenario.ScenarioTitle) ||
+                original.ScenarioTitle != scenario.ScenarioTitle ||
+                original.ScenarioDescription != scenario.ScenarioDescription ||
+                original.Persons == null || original.Persons.Count == 0 || original.Date == null ||
+                original.Date.Year < 1 || original.Date.Month < 1 || original.Date.Month > 12 ||
+                original.Date.Year > scenario.Date.Year) return null;
+
+            var known = new Dictionary<int, Person>();
+            var names = new HashSet<string>();
+            var cities = new HashSet<string>();
+            foreach (Architecture city in scenario.Architectures) cities.Add(city.Name);
+            foreach (Person person in scenario.Persons)
+            {
+                if (known.ContainsKey(person.ID)) return null;
+                known.Add(person.ID, person);
+                names.Add(person.Name);
+            }
+
+            var originalIds = new HashSet<int>();
+            var originalNames = new HashSet<string>();
+            foreach (Person person in original.Persons)
+            {
+                Person current;
+                if (!originalIds.Add(person.ID) || !known.TryGetValue(person.ID, out current) ||
+                    string.IsNullOrEmpty(person.Name) || person.Name != current.Name) return null;
+                originalNames.Add(person.Name);
+            }
+
+            var scan = new LegacyScan();
+            var protectedIds = ProtectedIds(scenario);
+            foreach (Person p in scenario.AvailablePersons)
+            {
+                Person current;
+                if (p.GeneratedBySearchOrRecruitment || p.ExcludeFromLegacyCleanup ||
+                    !IsIndependentOfficer(p) || originalIds.Contains(p.ID) || originalNames.Contains(p.Name) ||
+                    !known.TryGetValue(p.ID, out current) || !ReferenceEquals(current, p)) continue;
+                var bio = p.PersonBiography;
+                if (bio == null || bio.ID != p.ID || bio.FactionColor != 52 ||
+                    !string.IsNullOrEmpty(bio.History) || !string.IsNullOrEmpty(bio.Romance) ||
+                    string.IsNullOrEmpty(bio.Brief)) continue;
+                var match = Discovery.Match(bio.Brief);
+                if (!match.Success || !cities.Contains(match.Groups[3].Value) ||
+                    !names.Contains(match.Groups[4].Value) || match.Groups[4].Value == p.Name) continue;
+                int year = int.Parse(match.Groups[1].Value);
+                int month = int.Parse(match.Groups[2].Value);
+                if (p.YearAvailable != year || year < original.Date.Year || year > scenario.Date.Year ||
+                    (year == original.Date.Year && month < original.Date.Month) ||
+                    (year == scenario.Date.Year && month > scenario.Date.Month)) continue;
+                scan.Identified.Add(p);
+                if (protectedIds.Add(p.ID) && Eligible(p)) scan.Candidates.Add(p);
+            }
+            return scan;
+        }
+
+        internal static bool MatchesBackup(GameScenario scenario, GameScenario copy)
+        {
+            if (copy == null || copy.ScenarioTitle != scenario.ScenarioTitle ||
+                copy.DaySince != scenario.DaySince || copy.Persons == null ||
+                copy.Persons.Count != scenario.Persons.Count || copy.FatherIds == null ||
+                copy.MotherIds == null) return false;
+            var saved = new Dictionary<int, Person>();
+            foreach (Person person in copy.Persons)
+            {
+                if (saved.ContainsKey(person.ID)) return false;
+                saved.Add(person.ID, person);
+            }
+            foreach (Person p in scenario.Persons)
+            {
+                Person other;
+                int father, mother;
+                if (!saved.TryGetValue(p.ID, out other) || other.Name != p.Name ||
+                    other.Alive != p.Alive || other.Available != p.Available ||
+                    !copy.FatherIds.TryGetValue(p.ID, out father) || father != (p.Father?.ID ?? -1) ||
+                    !copy.MotherIds.TryGetValue(p.ID, out mother) || mother != (p.Mother?.ID ?? -1))
+                    return false;
+            }
+            return true;
+        }
+
+        internal int ConfirmLegacy(GameScenario scenario, GameScenario original, LegacyScan preview)
+        {
+            var current = ScanLegacy(scenario, original);
+            if (current == null) return 0;
+            var approved = new Dictionary<int, Person>();
+            foreach (Person p in preview.Candidates) approved[p.ID] = p;
+            return Remove(scenario, current.Candidates, approved);
         }
 
         internal int Count(GameScenario scenario)

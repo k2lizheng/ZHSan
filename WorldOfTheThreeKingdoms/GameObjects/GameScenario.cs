@@ -3103,6 +3103,8 @@ namespace GameObjects
                 }
             }
 
+            VirtualOfficerCleanup.RecordLegacyExclusions(this, fromScenario);
+
             foreach (KeyValuePair<int, int> i in FatherIds)
             {
                 if (this.Persons.GetGameObject(i.Key) != null)

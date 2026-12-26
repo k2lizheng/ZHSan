@@ -4874,6 +4874,7 @@ namespace GameObjects
         {
             PersonGenerateParam param = new PersonGenerateParam(this, this.BelongedFaction.Leader, true, preferredType, false);
             Person r = Person.createPerson(param, true);
+            r.ExcludeFromLegacyCleanup = true;
             //this.ZhaoXian(r);
             this.DecreaseFund(preferredType.CostFund);
         }
