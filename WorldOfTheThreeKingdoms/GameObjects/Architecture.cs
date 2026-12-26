@@ -1194,6 +1194,11 @@ namespace GameObjects
 
         public void AI()
         {
+            AI(null);
+        }
+
+        internal void AI(OffensivePolicy policy)
+        {
             //this.PlayAIZhaoXian();
             this.PrepareAI();
             this.AIExecute();
@@ -1203,7 +1208,7 @@ namespace GameObjects
             this.AIMilitary();
             this.AIFacility();
            // this.DiplomaticRelationAI();
-            this.AICampaign();
+            this.AICampaign(policy);
             this.OutsideTacticsAI();
             this.AIWork(false);
             this.InsideTacticsAI();
@@ -2890,8 +2895,13 @@ namespace GameObjects
 
         public void AICampaign()
         {
+            AICampaign(null);
+        }
+
+        private void AICampaign(OffensivePolicy policy)
+        {
             this.DefensiveCampaign(null);
-            this.OffensiveCampaign();
+            this.OffensiveCampaign(policy);
         }
 
         private Point? GetRandomStartingPosition(Troop troop)
@@ -4237,7 +4247,7 @@ namespace GameObjects
             public Point position;
         }
 
-        private bool BuildOffensiveTroop(Architecture destination, LinkKind linkkind, bool offensive, int reserve)
+        private bool BuildOffensiveTroop(Architecture destination, LinkKind linkkind, bool offensive, int reserve, OffensivePolicy policy)
         {
             Troop troop;
             if (linkkind == LinkKind.None)
@@ -4245,6 +4255,8 @@ namespace GameObjects
                 return false;
             }
 
+            int remaining = policy == null ? 0 : this.ArmyScale;
+            if (policy != null && remaining - reserve < 6) return false;
             SortedBoundedSet<Troop> list = new SortedBoundedSet<Troop>(Session.Parameters.MaxAITroopCountCandidates, new SimulatingFightingForceComparer());
 
             this.Persons.ClearSelected();
@@ -4258,6 +4270,7 @@ namespace GameObjects
             //Label_0309:
             foreach (Military military in mList)
             {
+                if (policy != null && remaining - military.Scales < reserve) continue;
                 if (military.Scales < military.RetreatScale * 1.5) continue;
                 if (!military.Kind.Movable) continue;
                 if (military.IsTransport) continue; //never deal with transports in this function
@@ -4332,9 +4345,19 @@ namespace GameObjects
             HashSet<Point> takenPosition = new HashSet<Point>();
             bool ranOutOfArea = false;
 
+            // Orders are staged before CreateTroop changes the garrison.
+            int slots = policy?.Slots(destination.ID) ?? int.MaxValue;
             foreach (Troop troop2 in list)
             {
-                if (this.ArmyScale < reserve) break;
+                if (policy == null)
+                {
+                    if (this.ArmyScale < reserve) break;
+                }
+                else
+                {
+                    if (willCreate.Count >= slots || remaining <= reserve) break;
+                    if (remaining - troop2.Army.Scales < reserve) continue;
+                }
                 bool personAlreadyOut = false;
                 foreach (Person p in troop2.Candidates)
                 {
@@ -4374,6 +4397,7 @@ namespace GameObjects
                 info.position = position;
                 willCreate.Add(info);
 
+                if (policy != null) remaining -= info.military.Scales;
                 foreach (Person p in candidates)
                 {
                     selectedPersons.Add(p);
@@ -4406,6 +4430,7 @@ namespace GameObjects
                     }
                 }
 
+                if (policy != null) destScale = policy.Required(destination.ID, destScale);
                 if (willCreateScale >= destScale || ranOutOfArea || willCreate.Count >= 4)
                 {
                     foreach (CreateTroopInfo info in willCreate)
@@ -4418,6 +4443,7 @@ namespace GameObjects
                             legion = this.CreateOffensiveLegion(destination);
                         }
                         legion.AddTroop(troop);
+                        policy?.Add(destination.ID, 1);
                         //this.PostCreateTroop(troop, false);
                         hasCreatedTroop = true;
                     }
@@ -5778,55 +5804,83 @@ namespace GameObjects
             this.resolveAIQuickBattle();
         }
 
+        private void LeaveQuickBattle(Architecture target, bool friendly)
+        {
+            var existing = BelongedFaction.GetLegion(target);
+            if (existing == null) return;
+            foreach (Troop t in existing.Troops)
+            {
+                if (friendly && !t.QuickBattling) continue;
+                t.TargetArchitecture = friendly ? null : target;
+                t.WillArchitecture = target;
+                t.QuickBattling = false;
+                target.TotalHostileForce -= t.FightingForce;
+            }
+            if (target.DefensiveLegion == null) return;
+            foreach (Troop t in target.DefensiveLegion.Troops)
+            {
+                if (friendly && !t.QuickBattling) continue;
+                t.QuickBattling = false;
+                this.TotalFriendlyForce -= t.FightingForce;
+            }
+        }
+
         private void resolveAIQuickBattle()
         {
 
             foreach (Architecture a in this.AIBattlingArchitectures.GetList())
             {
+                var scenario = Session.Current.Scenario;
+                bool enhanced = scenario.OffensiveLevel > 0 && !scenario.IsPlayer(BelongedFaction);
+                bool friendly = enhanced && IsFriendly(a.BelongedFaction);
                 bool aborted = false;
-
-                foreach (Faction f in Session.Current.Scenario.PlayerFactions)
+                foreach (Faction f in scenario.PlayerFactions)
                 {
-                    if (f.IsArchitectureKnown(this) || f.IsArchitectureKnown(a))
+                    if (!friendly && (f.IsArchitectureKnown(this) || f.IsArchitectureKnown(a)))
                     {
-                        if (this.BelongedFaction.GetLegion(a) == null)
-                        {
-                            aborted = true;
-                        }
-                        else
-                        {
-                            foreach (Troop t in this.BelongedFaction.GetLegion(a).Troops)
-                            {
-                                t.TargetArchitecture = a;
-                                t.WillArchitecture = a;
-                                t.QuickBattling = false;
-                                a.TotalHostileForce -= t.FightingForce;
-                            }
-                            if (a.DefensiveLegion != null)
-                            {
-                                foreach (Troop t in a.DefensiveLegion.Troops)
-                                {
-                                    t.QuickBattling = false;
-                                    this.TotalFriendlyForce -= t.FightingForce;
-                                }
-                            }
-                        }
+                        LeaveQuickBattle(a, false);
                         aborted = true;
                     }
+                }
+                if (friendly)
+                {
+                    LeaveQuickBattle(a, true);
+                    AIBattlingArchitectures.Remove(a);
+                    continue;
                 }
 
                 if (!aborted)
                 {
                     // offensive troop
                     int reserve = this.getArmyReserveForOffensive();
-                    if (this.ArmyScale < reserve)
+                    OffensivePolicy policy = null;
+                    bool continuing = false;
+                    bool canLaunch = this.ArmyScale >= reserve;
+                    if (enhanced)
                     {
-                        this.AIBattlingArchitectures.Remove(a);
-                        break;
+                        // This runs outside AIArchitectures. Only count the current front.
+                        policy = new OffensivePolicy();
+                        policy.Begin(scenario.OffensiveLevel);
+                        var front = BelongedFaction.GetLegion(a);
+                        if (front != null && front.Kind == LegionKind.Offensive)
+                        {
+                            policy.Add(a.ID, front.Troops.Count);
+                            foreach (Troop deployed in front.Troops)
+                            {
+                                if (deployed.QuickBattling && deployed.StartingArchitecture == this)
+                                {
+                                    continuing = true;
+                                    break;
+                                }
+                            }
+                        }
+                        reserve = policy.Reserve(reserve, ArmyScale);
+                        canLaunch = Food > 0 && policy.Slots(a.ID) > 0;
                     }
 
-                    bool built = this.BuildOffensiveTroop(a, LinkKind.Land, true, reserve);
-                    if (!built)
+                    // A garrison/slot limit must not strand troops already fighting off-screen.
+                    bool built = canLaunch && this.BuildOffensiveTroop(a, LinkKind.Land, true, reserve, policy);
+                    if (!built && !continuing)
                     {
                         this.AIBattlingArchitectures.Remove(a);
                         break;
@@ -10930,9 +10984,23 @@ namespace GameObjects
         IsSelfFoodEnoughForOffensive(i, rw) 用 i 而非 candidate：bypass 场景下评估的是到 i 的路线（更远更保守），可能是故意保守，不改。
         二次校验 armyScaleHere < armyScaleRequiredForAttack 未减 reserve：与前面 + reserve 的筛选是"先严后宽"，逻辑自洽（ignoreReserve 时前面跳过筛选，后面用基础底线拦截），不改。
          */
-        private void OffensiveCampaign()
+        private int regroupTurns;
+        private int regroupFaction;
+
+        private void OffensiveCampaign(OffensivePolicy policy)
         {
             DateTime beforeStart = DateTime.UtcNow;
+            int level = policy?.Level ?? 0;
+            if (level == 0 || regroupFaction != BelongedFaction.ID) regroupTurns = 0;
+            // Do not repeat expensive failed formation simulations on every AI pass.
+            if (regroupTurns > 0)
+            {
+                regroupTurns--;
+                return;
+            }
+            int army = level > 0 ? ArmyScale : 0;
+            if (level > 0 && (army < 12 || Food <= 0 || (RecentlyAttacked > 0 && HasHostileTroopsInView())))
+                return;
 
             Person leader = this.BelongedFaction.Leader;
             int reserveBase = this.getArmyReserveForOffensive();
@@ -10960,8 +11028,8 @@ namespace GameObjects
                 this.RemoveRoutewayToArchitecture(this.PlanArchitecture);
                 this.PlanArchitecture = null;
             }
-            else if ((this.PlanArchitecture != null) || ((this.IsGood() || GameObject.Chance((int)(GameObject.Square((int)leader.Ambition) * Session.Parameters.AIAttackChanceIfUnfull))) &&
-              (this.Domination >= this.DominationCeiling * 0.7 || this.Population <= this.Kind.PopulationBoundary / 2)))
+            else if ((this.PlanArchitecture != null) || ((this.IsGood() || GameObject.Chance((int)(GameObject.Square((int)leader.Ambition) * Session.Parameters.AIAttackChanceIfUnfull) + level * 20)) &&
+              (this.Domination >= this.DominationCeiling * (0.7 - level * 0.1) || this.Population <= this.Kind.PopulationBoundary / 2)))
             {
                 Architecture target = this.PlanArchitecture;
                 LinkNode wayToTarget = null;
@@ -10981,7 +11049,7 @@ namespace GameObjects
                     int maxLevel = 1;
 
                     // 【修正7】只随机一次，决定本次是否遵守策略倾向
-                    bool obeyStrategy = GameObject.Chance(Session.Parameters.AIObeyStrategyTendencyChance);
+                    bool obeyStrategy = GameObject.Chance(Session.Parameters.AIObeyStrategyTendencyChance * (4 - level) / 4);
 
                     foreach (LinkNode i in this.AIAllLinkNodes.Values)
                     {
@@ -11067,7 +11135,13 @@ namespace GameObjects
                         bool ignoreReserveForThisNode = false;
 
                         int reserve = Math.Max(0, reserveBase - i.A.ArmyScale);
-                        int armyScaleRequiredForAttack = (int)(this.getArmyScaleRequiredForAttack(i));
+                        if (policy != null && policy.Slots(i.A.ID) == 0) continue;
+                        int armyScaleRequiredForAttack = this.getArmyScaleRequiredForAttack(i);
+                        if (policy != null)
+                        {
+                            reserve = policy.Reserve(reserve, army);
+                            armyScaleRequiredForAttack = policy.Required(i.A.ID, armyScaleRequiredForAttack);
+                        }
                         int armyScaleHere = (i.Kind == LinkKind.Land ? this.LandArmyScale : (this.WaterArmyScale + this.LandArmyScale / 2));
                         if ((this.ArmyScale > this.MaxSupportableTroopScale) && GameObject.Random(20 * (5 - this.BelongedFaction.Leader.Ambition)) == 0)
                         {
@@ -11153,6 +11227,11 @@ namespace GameObjects
                                 weight /= 3;
                             }
                         }
+                        if (policy != null)
+                        {
+                            if (policy.Slots(candidate.A.ID) == 0) continue;
+                            weight += policy.Priority(candidate.A.ID);
+                        }
                         if (weight > maxWeight)
                         {
                             maxWeight = weight;
@@ -11179,7 +11258,17 @@ namespace GameObjects
                 if (wayToTarget != null)
                 {
                     int reserve = Math.Max(0, reserveBase - wayToTarget.A.ArmyScale);
-                    int armyScaleRequiredForAttack = (int)(this.getArmyScaleRequiredForAttack(wayToTarget));
+                    int armyScaleRequiredForAttack = this.getArmyScaleRequiredForAttack(wayToTarget);
+                    if (policy != null)
+                    {
+                        if (policy.Slots(wayToTarget.A.ID) == 0 || IsFriendly(wayToTarget.A.BelongedFaction))
+                        {
+                            PlanArchitecture = null;
+                            return;
+                        }
+                        armyScaleRequiredForAttack = policy.Required(wayToTarget.A.ID, armyScaleRequiredForAttack);
+                        reserve = policy.Reserve(reserve, army);
+                    }
                     int armyScaleHere = (wayToTarget.Kind == LinkKind.Land ? this.LandArmyScale : (this.WaterArmyScale + this.LandArmyScale / 2));
 
                     if (armyScaleHere < armyScaleRequiredForAttack)
@@ -11246,7 +11335,13 @@ namespace GameObjects
                                     {
                                         // 【修正2】传入值与清除判断统一使用 actualReserve
                                         int actualReserve = ignoreReserve ? 0 : reserve;
-                                        bool hasCreatedTroop = this.BuildOffensiveTroop(wayToTarget.A, wayToTarget.Kind, true, actualReserve);
+                                        if (policy != null && ignoreReserve) actualReserve = policy.Reserve(0, army);
+                                        bool hasCreatedTroop = this.BuildOffensiveTroop(wayToTarget.A, wayToTarget.Kind, true, actualReserve, policy);
+                                        if (policy != null && !hasCreatedTroop)
+                                        {
+                                            regroupTurns = 4 - level;
+                                            regroupFaction = BelongedFaction.ID;
+                                        }
                                         if (armyScaleHere <= actualReserve || !hasCreatedTroop)
                                         {
                                             this.PlanArchitecture = null;
