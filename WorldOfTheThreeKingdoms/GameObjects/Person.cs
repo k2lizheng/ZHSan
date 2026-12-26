@@ -428,6 +428,13 @@ namespace GameObjects
 
         [DataMember]
         public bool IsGeneratedChildren { get; set; }
+
+        [DataMember(EmitDefaultValue = false)]
+        public bool GeneratedBySearchOrRecruitment { get; internal set; }
+
+        [DataMember(EmitDefaultValue = false)]
+        public bool KeepVirtualOfficer { get; set; }
+
         [DataMember]
         public int StrengthPotential { get; set; }
         [DataMember]
@@ -4348,7 +4355,9 @@ namespace GameObjects
                     if (GameObject.Random((int)(10000 * Math.Pow(this.BelongedFaction.PersonCount, Session.Parameters.SearchPersonArchitectureCountPower))) <
                         Session.GlobalVariables.CreateRandomOfficerChance * 100)
                     { 
+                        if (Session.Current.Scenario.OfficerCleanup.IsFull(Session.Current.Scenario)) return false;
                         pack.FoundPerson = Person.createPerson(this.TargetArchitecture, this, true, false);
+                        pack.FoundPerson.GeneratedBySearchOrRecruitment = true;
                         pack.FoundPerson.Ideal = (this.BelongedFaction.Leader.Ideal + GameObject.Random(pack.FoundPerson.IdealTendency.Offset * 2 + 1) - pack.FoundPerson.IdealTendency.Offset) % 150;
                         return true;
                     }
@@ -4356,7 +4365,9 @@ namespace GameObjects
                         GameObject.Random((int)(10000 * Math.Pow(this.BelongedFaction.PersonCount, Session.Parameters.SearchPersonArchitectureCountPower))) <
                         Session.GlobalVariables.CreateRandomOfficerChance * 100 * (Session.Parameters.AIExtraPerson - 1))
                     {
+                        if (Session.Current.Scenario.OfficerCleanup.IsFull(Session.Current.Scenario)) return false;
                         pack.FoundPerson = Person.createPerson(this.TargetArchitecture, this, true, true);
+                        pack.FoundPerson.GeneratedBySearchOrRecruitment = true;
 
                         GameObjectList ideals = Session.Current.Scenario.GameCommonData.AllIdealTendencyKinds;
                         IdealTendencyKind minIdeal = null;

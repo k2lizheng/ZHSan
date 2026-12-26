@@ -150,6 +150,13 @@ namespace GameObjects
         public PersonList Persons = new PersonList();
 
         [DataMember]
+        private VirtualOfficerCleanup officerCleanup;
+        public VirtualOfficerCleanup OfficerCleanup
+        {
+            get { return officerCleanup ?? (officerCleanup = new VirtualOfficerCleanup()); }
+        }
+
+        [DataMember]
         public List<int> PlayerList { get; set; }  
 
         [DataMember]
@@ -5833,6 +5840,7 @@ namespace GameObjects
                     p.IsGeneratedChildren = false;
                 }
             }
+            OfficerCleanup.YearPassed(this);
         }
 
         public void YearStartingEvent()

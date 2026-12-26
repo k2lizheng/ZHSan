@@ -99,6 +99,140 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         }
 
 
+        private void ShowOfficerCleanup()
+        {
+            var scenario = Session.Current.Scenario;
+            var settings = scenario.OfficerCleanup;
+            var preview = settings.Candidates(scenario);
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("虚拟武将管理");
+            dialog.Clear();
+            dialog.AddOption("全图虚拟武将 " + settings.Count(scenario) + " 人，符合条件 " + preview.Count + " 人", null,
+                delegate { ShowOfficerPreview(preview); });
+            dialog.AddOption("手动清理（先确认人数）", null, delegate { ConfirmOfficerCleanup(preview, false); });
+            dialog.AddOption("指定保留武将", null, delegate { SetOfficerProtection(true); });
+            dialog.AddOption("取消指定保留", null, delegate { SetOfficerProtection(false); });
+            dialog.AddOption("年末自动清理：" + (settings.Automatic ? "开" : "关"), null, delegate
+            {
+                if (!settings.Automatic)
+                {
+                    ConfirmOfficerCleanup(preview, true);
+                    return;
+                }
+                settings.Automatic = false;
+                scenario.JustSaved = false;
+                ShowOfficerCleanup();
+            });
+            dialog.AddOption("五维最高值低于 " + settings.AbilityLimit, null,
+                delegate { EditOfficerLimit(150, n => settings.AbilityLimit = n); });
+            dialog.AddOption("且五维总和低于 " + settings.TotalLimit, null,
+                delegate { EditOfficerLimit(750, n => settings.TotalLimit = n); });
+            dialog.AddOption("年末超过 " + settings.AnnualThreshold + " 人才清理", null,
+                delegate { EditOfficerLimit(99999, n => settings.AnnualThreshold = n); });
+            dialog.AddOption("生成上限（0 不限）：" + settings.PopulationLimit, null,
+                delegate { EditOfficerLimit(99999, n => settings.PopulationLimit = n); });
+            dialog.AddOption("关闭", null, delegate { });
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private void EditOfficerLimit(int max, Action<int> apply)
+        {
+            var input = this.Plugins.NumberInputerPlugin;
+            input.SetScale(1);
+            input.SetMax(max);
+            input.SetMapPosition(ShowPosition.Center);
+            input.SetDepthOffset(-0.01f);
+            input.SetEnterFunction(delegate
+            {
+                if (input.Number < 0 || input.Number > max) return;
+                apply(input.Number);
+                Session.Current.Scenario.JustSaved = false;
+            });
+            input.IsShowing = true;
+        }
+
+        private void OfficerCleanupMessage(string message)
+        {
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("虚拟武将管理");
+            dialog.Clear();
+            dialog.AddOption(message, null, ShowOfficerCleanup);
+            dialog.AddOption("关闭", null, delegate { });
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private void ShowOfficerPreview(PersonList list)
+        {
+            if (list.Count == 0)
+            {
+                OfficerCleanupMessage("无符合条件者，旧档来源不明者已保留");
+                return;
+            }
+            ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.Browse,
+                true, true, false, false, list, null, "清理预览（" + list.Count + "人）", "");
+        }
+
+        private void ConfirmOfficerCleanup(PersonList preview, bool automatic)
+        {
+            if (!automatic && preview.Count == 0)
+            {
+                ShowOfficerPreview(preview);
+                return;
+            }
+            var scenario = Session.Current.Scenario;
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle(automatic ? "开启自动清理？" : "确认清理？");
+            dialog.Clear();
+            dialog.AddOption("取消并返回", null, ShowOfficerCleanup);
+            dialog.AddOption("查看当前符合条件的 " + preview.Count + " 人", null, delegate { ShowOfficerPreview(preview); });
+            if (automatic)
+            {
+                dialog.AddOption("开启全图年末清理（超过 " + scenario.OfficerCleanup.AnnualThreshold + " 人时执行）", null, delegate
+                {
+                    scenario.OfficerCleanup.Automatic = true;
+                    scenario.JustSaved = false;
+                    ShowOfficerCleanup();
+                });
+            }
+            else
+            {
+                dialog.AddOption("全图永久移除 " + preview.Count + " 人（含各势力）", null, delegate
+                {
+                    int removed = scenario.OfficerCleanup.Confirm(scenario, preview);
+                    OfficerCleanupMessage("已移除 " + removed + " 人，返回管理");
+                });
+            }
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private void SetOfficerProtection(bool keep)
+        {
+            var scenario = Session.Current.Scenario;
+            var officers = new PersonList();
+            foreach (Person p in scenario.AvailablePersons)
+                if (p.GeneratedBySearchOrRecruitment && p.Alive && p.Available && p.KeepVirtualOfficer != keep)
+                    officers.Add(p);
+            if (officers.Count == 0)
+            {
+                OfficerCleanupMessage(keep ? "没有可指定的虚拟武将" : "没有已指定保留的武将");
+                return;
+            }
+            ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.DismissOfficer,
+                false, true, true, true, officers, null, keep ? "指定保留武将" : "取消指定保留", "");
+            this.Plugins.GameFramePlugin.SetOKFunction(delegate
+            {
+                foreach (Person p in officers)
+                    if (p.Selected) p.KeepVirtualOfficer = keep;
+                scenario.JustSaved = false;
+            });
+        }
+
         private void HandleContextMenuResult(ContextMenuResult result)
         {
             GameDelegates.VoidFunction function = null;
@@ -722,7 +856,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 break;
                 */
                 case ContextMenuResult.Monarch_ZhaoXianBang_DismissOfficer: //遣散
-                    this.CurrentArchitecture.DismissOfficer();
+                    this.ShowOfficerCleanup();
                     break;
                     
 

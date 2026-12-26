@@ -3666,7 +3666,7 @@ namespace GameObjects
             int feiziCount = this.feiziCount();
             foreach (Architecture a in this.Architectures)
             {
-                while (a.CanZhaoXian() && !a.HasEnoughPeople && (PersonCount <= 1 || a.IsFundEnough))
+                while (a.CanRecruitOfficer() && !a.HasEnoughPeople && (PersonCount <= 1 || a.IsFundEnough))
                 {
                     PersonGeneratorTypeList list = a.AvailGeneratorTypeList();
                     Dictionary<PersonGeneratorType, float> weights = new Dictionary<PersonGeneratorType, float>();

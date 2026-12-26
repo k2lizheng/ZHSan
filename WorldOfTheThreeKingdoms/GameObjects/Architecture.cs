@@ -4828,8 +4828,14 @@ namespace GameObjects
             return result < target;
         }
 
+        public bool CanRecruitOfficer()
+        {
+            return CanZhaoXian() && !Session.Current.Scenario.OfficerCleanup.IsFull(Session.Current.Scenario);
+        }
+
         public void DoZhaoXian(PersonGeneratorType preferredType)
         {
+            if (Session.Current.Scenario.OfficerCleanup.IsFull(Session.Current.Scenario)) return;
 
             bool isAI = !Session.Current.Scenario.IsPlayer(this.BelongedFaction);
 
@@ -4847,6 +4853,7 @@ namespace GameObjects
             //type.ID = preferredType;
             PersonGenerateParam param = new PersonGenerateParam(this,this.BelongedFaction.Leader, true,preferredType ,isAI);
             Person r = Person.createPerson(param, true);
+            r.GeneratedBySearchOrRecruitment = true;
             if (this.BelongedFaction.IsAlien && r.PersonalLoyalty >= 2)
             {
                 r.PersonalLoyalty = GameObject.Random(0, 1);
@@ -4950,24 +4957,7 @@ namespace GameObjects
 
         public bool DismissOfficerAvail()
         {
-            if (this.BelongedFaction != null && this.NoFactionOfficerCount > 0)
-            {
-                return true;
-            }
-            return false;
-        }
-
-        public void DismissOfficer() //遣散野武将
-        {
-
-            foreach (Person person in this.NoFactionOfficers)
-            {
-                person.Alive = false;
-                person.Status = PersonStatus.None;
-                Session.Current.Scenario.Persons.Remove(person);
-                //this.NoFactionOfficers.Remove(person);
-            }
-
+            return this.BelongedFaction != null && Session.Current.Scenario.IsCurrentPlayer(this.BelongedFaction);
         }
 
         public PersonList NoFactionOfficers //在野野武将列表
