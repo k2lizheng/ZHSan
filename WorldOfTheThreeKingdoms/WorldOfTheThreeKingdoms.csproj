@@ -858,6 +858,7 @@
     <Compile Include="GameObjects\GameObjectConsts.cs" />
     <Compile Include="GameObjects\GameObjectList.cs" />
     <Compile Include="GameObjects\GameScenario.cs" />
+    <Compile Include="GameObjects\VirtualOfficerCleanup.cs" />
     <Compile Include="GameObjects\GameSeason.cs" />
     <Compile Include="GameObjects\Global.cs" />
     <Compile Include="GameObjects\guanjuelei.cs" />

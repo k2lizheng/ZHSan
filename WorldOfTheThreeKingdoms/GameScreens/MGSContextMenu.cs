@@ -99,6 +99,261 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         }
 
 
+        private void ShowOfficerCleanup()
+        {
+            var scenario = Session.Current.Scenario;
+            var settings = scenario.OfficerCleanup;
+            var preview = settings.Candidates(scenario);
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("虚拟武将管理");
+            dialog.Clear();
+            dialog.AddOption("手动清理（" + preview.Count + "/" + settings.Count(scenario) + " 人，先预览）", null,
+                delegate { ConfirmOfficerCleanup(preview, false); });
+            dialog.AddOption("扫描旧存档虚拟武将", null, ShowLegacyScan);
+            dialog.AddOption("指定保留武将", null, delegate { SetOfficerProtection(true); });
+            dialog.AddOption("取消指定保留", null, delegate { SetOfficerProtection(false); });
+            dialog.AddOption("年末自动清理：" + (settings.Automatic ? "开" : "关"), null, delegate
+            {
+                if (!settings.Automatic)
+                {
+                    ConfirmOfficerCleanup(preview, true);
+                    return;
+                }
+                settings.Automatic = false;
+                scenario.JustSaved = false;
+                ShowOfficerCleanup();
+            });
+            dialog.AddOption("五维最高值低于 " + settings.AbilityLimit, null,
+                delegate { EditOfficerLimit(150, n => settings.AbilityLimit = n); });
+            dialog.AddOption("且五维总和低于 " + settings.TotalLimit, null,
+                delegate { EditOfficerLimit(750, n => settings.TotalLimit = n); });
+            dialog.AddOption("年末超过 " + settings.AnnualThreshold + " 人才清理", null,
+                delegate { EditOfficerLimit(99999, n => settings.AnnualThreshold = n); });
+            dialog.AddOption("生成上限（0 不限）：" + settings.PopulationLimit, null,
+                delegate { EditOfficerLimit(99999, n => settings.PopulationLimit = n); });
+            dialog.AddOption("关闭", null, delegate { });
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private void EditOfficerLimit(int max, Action<int> apply)
+        {
+            var input = this.Plugins.NumberInputerPlugin;
+            input.SetScale(1);
+            input.SetMax(max);
+            input.SetMapPosition(ShowPosition.Center);
+            input.SetDepthOffset(-0.01f);
+            input.SetEnterFunction(delegate
+            {
+                if (input.Number < 0 || input.Number > max) return;
+                apply(input.Number);
+                Session.Current.Scenario.JustSaved = false;
+            });
+            input.IsShowing = true;
+        }
+
+        private void OfficerCleanupMessage(string message)
+        {
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("虚拟武将管理");
+            dialog.Clear();
+            dialog.AddOption(message, null, ShowOfficerCleanup);
+            dialog.AddOption("关闭", null, delegate { });
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private void ShowOfficerPreview(PersonList list)
+        {
+            if (list.Count == 0)
+            {
+                OfficerCleanupMessage("无符合条件者，旧档来源不明者已保留");
+                return;
+            }
+            ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.Browse,
+                true, true, false, false, list, null, "清理预览（" + list.Count + "人）", "");
+        }
+
+        private void ConfirmOfficerCleanup(PersonList preview, bool automatic)
+        {
+            if (!automatic && preview.Count == 0)
+            {
+                ShowOfficerPreview(preview);
+                return;
+            }
+            var scenario = Session.Current.Scenario;
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle(automatic ? "开启自动清理？" : "确认清理？");
+            dialog.Clear();
+            dialog.AddOption("取消并返回", null, ShowOfficerCleanup);
+            dialog.AddOption("查看当前符合条件的 " + preview.Count + " 人", null, delegate { ShowOfficerPreview(preview); });
+            if (automatic)
+            {
+                dialog.AddOption("开启全图年末清理（超过 " + scenario.OfficerCleanup.AnnualThreshold + " 人时执行）", null, delegate
+                {
+                    scenario.OfficerCleanup.Automatic = true;
+                    scenario.JustSaved = false;
+                    ShowOfficerCleanup();
+                });
+            }
+            else
+            {
+                dialog.AddOption("全图永久移除 " + preview.Count + " 人（含各势力）", null, delegate
+                {
+                    int removed = scenario.OfficerCleanup.Confirm(scenario, preview);
+                    OfficerCleanupMessage("已移除 " + removed + " 人，返回管理");
+                });
+            }
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private GameScenario ReadOriginalScenario(GameScenario scenario)
+        {
+            const string directory = @"Content\Data\Scenario\";
+            var list = Tools.SimpleSerializer.DeserializeJsonFile<List<Scenario>>(directory + "Scenarios.json", false);
+            var matches = list?.Where(s => s.Title == scenario.ScenarioTitle).ToList();
+            if (matches == null || matches.Count != 1) return null;
+            string name = matches[0].Name;
+            if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0) return null;
+            // 只反序列化原剧本，不调用会替换当前游戏会话的 LoadScenarioData。
+            return Tools.SimpleSerializer.DeserializeJsonFile<GameScenario>(directory + name + ".json", false);
+        }
+
+        private void ShowLegacyScan()
+        {
+            var scenario = Session.Current.Scenario;
+            VirtualOfficerCleanup.LegacyScan scan;
+            try
+            {
+                scan = scenario.OfficerCleanup.ScanLegacy(scenario, ReadOriginalScenario(scenario));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+                scan = null;
+            }
+            if (scan == null)
+            {
+                OfficerCleanupMessage("无法核对原剧本或人物资料，已停止扫描");
+                return;
+            }
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("旧档虚拟武将");
+            dialog.Clear();
+            dialog.AddOption("全图在场 " + scenario.AvailablePersons.Count + " 人，疑似虚拟 " + scan.Identified.Count + " 人",
+                null, ShowOfficerCleanup);
+            dialog.AddOption("保留 " + (scan.Identified.Count - scan.Candidates.Count) + " 人，待清理 " +
+                scan.Candidates.Count + " 人", null, ShowOfficerCleanup);
+            if (scan.Identified.Count > 0)
+            {
+                dialog.AddOption("指定保留", null, delegate { SetOfficerProtection(true, scan.Identified); });
+                dialog.AddOption("取消指定保留", null, delegate { SetOfficerProtection(false, scan.Identified); });
+            }
+            if (scan.Candidates.Count > 0)
+            {
+                dialog.AddOption("查看待清理名单", null, delegate { ShowOfficerPreview(scan.Candidates); });
+                dialog.AddOption("手动清理（需备份和确认）", null, delegate { ConfirmLegacyScan(scan); });
+            }
+            dialog.AddOption("返回管理", null, ShowOfficerCleanup);
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private void ConfirmLegacyScan(VirtualOfficerCleanup.LegacyScan scan)
+        {
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("旧档推断可能有误");
+            dialog.Clear();
+            dialog.AddOption("取消并重新扫描", null, ShowLegacyScan);
+            dialog.AddOption("查看待清理名单", null, delegate { ShowOfficerPreview(scan.Candidates); });
+            dialog.AddOption("备份后全图永久移除 " + scan.Candidates.Count + " 人", null, delegate
+            {
+                var scenario = Session.Current.Scenario;
+                string backup;
+                GameScenario original;
+                try
+                {
+                    backup = BackupBeforeLegacyCleanup(scenario);
+                    original = backup == null ? null : ReadOriginalScenario(scenario);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine(ex);
+                    backup = null;
+                    original = null;
+                }
+                if (backup == null || original == null)
+                {
+                    OfficerCleanupMessage("备份或核对失败，未清理。请检查空存档位");
+                    return;
+                }
+                int removed = scenario.OfficerCleanup.ConfirmLegacy(scenario, original, scan);
+                OfficerCleanupMessage("已备份至 " + backup + "，移除 " + removed + " 人");
+            });
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private string BackupBeforeLegacyCleanup(GameScenario scenario)
+        {
+            if (!scenario.SaveAvail()) return null;
+            const string index = @"Save\Saves.json";
+            if (Platforms.Platform.Current.UserFileExist(new[] { index })[0] &&
+                Tools.SimpleSerializer.DeserializeJsonFile<List<Scenario>>(index, true) == null) return null;
+            var saves = GameScenario.LoadScenarioSaves();
+            for (int i = GameScenario.savemaxcounts; i > 0; i--)
+            {
+                string name = "Save" + i.ToString("00");
+                string file = name + this.SaveFileExtension;
+                string path = @"Save\" + file;
+                if (!string.IsNullOrEmpty(saves[i].Name) || Platforms.Platform.Current.UserFileExist(new[] { path })[0])
+                    continue;
+                // 平台写文件可能吞掉异常，须回读存档和索引，不能仅依赖 JustSaved。
+                bool wasSaved = scenario.JustSaved;
+                try
+                {
+                    this.SaveGameToDisk(file);
+                    var copy = Tools.SimpleSerializer.DeserializeJsonFile<GameScenario>(path, true);
+                    if (!VirtualOfficerCleanup.MatchesBackup(scenario, copy) ||
+                        GameScenario.LoadScenarioSaves()[i].Name != name) return null;
+                }
+                finally
+                {
+                    scenario.JustSaved = wasSaved;
+                }
+                return name;
+            }
+            return null;
+        }
+
+        private void SetOfficerProtection(bool keep, PersonList legacy = null)
+        {
+            var scenario = Session.Current.Scenario;
+            var officers = new PersonList();
+            foreach (Person p in legacy ?? scenario.AvailablePersons)
+                if ((legacy != null || p.GeneratedBySearchOrRecruitment) && p.Alive && p.Available && p.KeepVirtualOfficer != keep)
+                    officers.Add(p);
+            if (officers.Count == 0)
+            {
+                OfficerCleanupMessage(keep ? "没有可指定的虚拟武将" : "没有已指定保留的武将");
+                return;
+            }
+            ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.DismissOfficer,
+                false, true, true, true, officers, null, keep ? "指定保留武将" : "取消指定保留", "");
+            this.Plugins.GameFramePlugin.SetOKFunction(delegate
+            {
+                foreach (Person p in officers)
+                    if (p.Selected) p.KeepVirtualOfficer = keep;
+                scenario.JustSaved = false;
+            });
+        }
+
         private void HandleContextMenuResult(ContextMenuResult result)
         {
             GameDelegates.VoidFunction function = null;
@@ -722,7 +977,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 break;
                 */
                 case ContextMenuResult.Monarch_ZhaoXianBang_DismissOfficer: //遣散
-                    this.CurrentArchitecture.DismissOfficer();
+                    this.ShowOfficerCleanup();
                     break;
                     
 
