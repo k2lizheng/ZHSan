@@ -47,6 +47,7 @@ namespace GameObjects
         internal sealed class CleanupScan
         {
             internal readonly PersonList Identified = new PersonList();
+            internal readonly PersonList Selectable = new PersonList();
             internal readonly PersonList Candidates = new PersonList();
             internal readonly Dictionary<string, PersonList> Retained = new Dictionary<string, PersonList>();
 
@@ -119,7 +120,7 @@ namespace GameObjects
                 if (p.YearAvailable != year || year < original.Date.Year || year > scenario.Date.Year ||
                     (year == original.Date.Year && month < original.Date.Month) ||
                     (year == scenario.Date.Year && month > scenario.Date.Month)) continue;
-                scan.Add(p, RetentionReason(p, protectedIds));
+                Classify(scan, p, protectedIds);
             }
             return scan;
         }
@@ -149,13 +150,13 @@ namespace GameObjects
             return true;
         }
 
-        internal int ConfirmLegacy(GameScenario scenario, GameScenario original, CleanupScan preview)
+        internal int ConfirmLegacy(GameScenario scenario, GameScenario original, PersonList preview, bool manualSelection = false)
         {
             var current = ScanLegacy(scenario, original);
             if (current == null) return 0;
             var approved = new Dictionary<int, Person>();
-            foreach (Person p in preview.Candidates) approved[p.ID] = p;
-            return Remove(scenario, current.Candidates, approved);
+            foreach (Person p in preview) approved[p.ID] = p;
+            return Remove(scenario, manualSelection ? current.Selectable : current.Candidates, approved);
         }
 
         internal int Count(GameScenario scenario)
@@ -209,7 +210,18 @@ namespace GameObjects
         }
 
         // 每人只列首个保留原因，预览、确认及年末清理共用同一判定。
-        private string RetentionReason(Person p, HashSet<int> protectedIds)
+        private void Classify(CleanupScan scan, Person p, HashSet<int> protectedIds)
+        {
+            string reason = ProtectionReason(p, protectedIds);
+            if (reason == null)
+            {
+                scan.Selectable.Add(p);
+                reason = AbilityReason(p);
+            }
+            scan.Add(p, reason);
+        }
+
+        private static string ProtectionReason(Person p, HashSet<int> protectedIds)
         {
             if (p.KeepVirtualOfficer) return "已指定保留";
             if (!protectedIds.Add(p.ID)) return "任职、部队或人物关联";
@@ -221,11 +233,15 @@ namespace GameObjects
                 p.RecruitmentMilitary != null) return "任务、移动或征兵中";
             if (p.Spouse != null || p.huaiyun || p.Brothers.Count > 0 || p.WaitForFeiZi != null)
                 return "婚姻、亲属或结义关系";
-            if (p.Skills.Count > 0) return "拥有技能";
             if (p.Stunts.Count > 0) return "拥有特技";
             if (p.RealTitles.Count > 0 || p.UniqueTitles.Count > 0) return "拥有称号";
             if (p.Treasures.Count > 0) return "持有宝物";
 
+            return null;
+        }
+
+        private string AbilityReason(Person p)
+        {
             // 按含经验的五维比较，避免因受伤、疲劳等临时减益误判。
             int command = p.CommandIncludingExperience, strength = p.StrengthIncludingExperience;
             int intelligence = p.IntelligenceIncludingExperience, politics = p.PoliticsIncludingExperience;
@@ -242,7 +258,7 @@ namespace GameObjects
             var protectedIds = ProtectedIds(scenario);
             var scan = new CleanupScan();
             foreach (Person p in scenario.AvailablePersons)
-                if (IsGeneratedOfficer(p)) scan.Add(p, RetentionReason(p, protectedIds));
+                if (IsGeneratedOfficer(p)) Classify(scan, p, protectedIds);
             return scan;
         }
 
@@ -251,12 +267,13 @@ namespace GameObjects
             return Scan(scenario).Candidates;
         }
 
-        internal int Confirm(GameScenario scenario, PersonList preview)
+        internal int Confirm(GameScenario scenario, PersonList preview, bool manualSelection = false)
         {
             // 仅处理预览中仍然合格的同一批人物，不补选预览后新增的人物。
             var approved = new Dictionary<int, Person>();
             foreach (Person p in preview) approved[p.ID] = p;
-            return Remove(scenario, Candidates(scenario), approved);
+            var current = Scan(scenario);
+            return Remove(scenario, manualSelection ? current.Selectable : current.Candidates, approved);
         }
 
         private static int Remove(GameScenario scenario, PersonList current, Dictionary<int, Person> approved)
