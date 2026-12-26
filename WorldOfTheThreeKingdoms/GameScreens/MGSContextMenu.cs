@@ -304,9 +304,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 false, true, true, true, scan.Selectable, null, "勾选删除（忽略五维，确认后生效）", "");
             this.Plugins.GameFramePlugin.SetOKFunction(delegate
             {
-                var selected = new PersonList();
-                foreach (Person p in scan.Selectable)
-                    if (p.Selected) selected.Add(p);
+                var selected = scan.SelectedOfficers();
                 if (selected.Count > 0)
                     pendingOfficerConfirmation = delegate { ConfirmRemoval(selected, legacy, true); };
             });

@@ -25,17 +25,18 @@ namespace GameObjects
 
         private static bool IsIndependentOfficer(Person p)
         {
-            return p.ID >= 25000 &&
+            return p.ID >= 25000 && !p.ExcludeFromLegacyCleanup &&
                 p.Alive && p.Available && !p.IsGeneratedChildren &&
                 p.Father == null && p.Mother == null && p.Generation == 1 && p.Strain == p.ID;
         }
 
         internal static void RecordLegacyExclusions(GameScenario scenario, bool fromScenario)
         {
-            // 仅明确保存为双亲均为 -1 才能参与旧档扫描。避免无效引用在读档后变成 null。
+            // 沿用旧档的排除字段。剧本人物、子女及残缺亲子记录优先于任何来源标记。
+            // 必须在读档解析父母引用及清空原始编号表之前执行。
             foreach (Person person in scenario.Persons)
             {
-                if (person.ID < 25000 || person.GeneratedBySearchOrRecruitment) continue;
+                if (person.ID < 25000) continue;
                 int father, mother;
                 if (fromScenario || person.IsGeneratedChildren ||
                     !scenario.FatherIds.TryGetValue(person.ID, out father) || father != -1 ||
@@ -50,6 +51,15 @@ namespace GameObjects
             internal readonly PersonList Selectable = new PersonList();
             internal readonly PersonList Candidates = new PersonList();
             internal readonly Dictionary<string, PersonList> Retained = new Dictionary<string, PersonList>();
+
+            // 只从本次可选名单取快照。查看名单时界面会重置 Selected，不能在删除时再读它。
+            internal PersonList SelectedOfficers()
+            {
+                var selected = new PersonList();
+                foreach (Person p in Selectable)
+                    if (p.Selected) selected.Add(p);
+                return selected;
+            }
 
             internal void Add(Person p, string reason)
             {
@@ -68,6 +78,17 @@ namespace GameObjects
 
         private static readonly Regex Discovery = new Regex(
             @"\A于([1-9][0-9]{0,3})年([1-9]|1[0-2])月在([^被。，\s]{1,32})被([^被。，\s]{1,32})发掘成才。");
+
+        private static Match DiscoveryRecord(Person p)
+        {
+            var bio = p.PersonBiography;
+            if (bio == null || bio.ID != p.ID || bio.FactionColor != 52 ||
+                !string.IsNullOrEmpty(bio.History) || !string.IsNullOrEmpty(bio.Romance) ||
+                string.IsNullOrEmpty(bio.Brief)) return null;
+            var match = Discovery.Match(bio.Brief);
+            if (!match.Success || int.Parse(match.Groups[1].Value) != p.YearAvailable) return null;
+            return match;
+        }
 
         // 旧档仅允许单独手动扫描，绝不把推断结果写成新版本的来源标记。
         internal CleanupScan ScanLegacy(GameScenario scenario, GameScenario original)
@@ -105,19 +126,15 @@ namespace GameObjects
             foreach (Person p in scenario.AvailablePersons)
             {
                 Person current;
-                if (p.GeneratedBySearchOrRecruitment || p.ExcludeFromLegacyCleanup ||
+                if (p.GeneratedBySearchOrRecruitment ||
                     !IsIndependentOfficer(p) || originalIds.Contains(p.ID) || originalNames.Contains(p.Name) ||
                     !known.TryGetValue(p.ID, out current) || !ReferenceEquals(current, p)) continue;
-                var bio = p.PersonBiography;
-                if (bio == null || bio.ID != p.ID || bio.FactionColor != 52 ||
-                    !string.IsNullOrEmpty(bio.History) || !string.IsNullOrEmpty(bio.Romance) ||
-                    string.IsNullOrEmpty(bio.Brief)) continue;
-                var match = Discovery.Match(bio.Brief);
-                if (!match.Success || !cities.Contains(match.Groups[3].Value) ||
+                var match = DiscoveryRecord(p);
+                if (match == null || !cities.Contains(match.Groups[3].Value) ||
                     !names.Contains(match.Groups[4].Value) || match.Groups[4].Value == p.Name) continue;
-                int year = int.Parse(match.Groups[1].Value);
+                int year = p.YearAvailable;
                 int month = int.Parse(match.Groups[2].Value);
-                if (p.YearAvailable != year || year < original.Date.Year || year > scenario.Date.Year ||
+                if (year < original.Date.Year || year > scenario.Date.Year ||
                     (year == original.Date.Year && month < original.Date.Month) ||
                     (year == scenario.Date.Year && month > scenario.Date.Month)) continue;
                 Classify(scan, p, protectedIds);
@@ -257,8 +274,20 @@ namespace GameObjects
         {
             var protectedIds = ProtectedIds(scenario);
             var scan = new CleanupScan();
+            // 活动名单必须指向总表中唯一的同一人物，避免编号冲突或残留对象被选中。
+            var known = new Dictionary<int, Person>();
+            foreach (Person p in scenario.Persons)
+            {
+                if (p.ID < 25000) continue;
+                known[p.ID] = known.ContainsKey(p.ID) ? null : p;
+            }
             foreach (Person p in scenario.AvailablePersons)
-                if (IsGeneratedOfficer(p)) Classify(scan, p, protectedIds);
+            {
+                Person current;
+                if (!IsGeneratedOfficer(p) || !known.TryGetValue(p.ID, out current) ||
+                    !ReferenceEquals(current, p) || DiscoveryRecord(p) == null) continue;
+                Classify(scan, p, protectedIds);
+            }
             return scan;
         }
 

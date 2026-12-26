@@ -6,11 +6,64 @@ var s = new GameScenario();
 Person Add()
 {
     int id = 25000 + s.Persons.Count;
-    var p = new Person { ID = id, Strain = id };
+    var p = new Person { ID = id, Strain = id, Name = "武将" + id,
+        PersonBiography = new() { ID = id, Brief = "于215年3月在洛阳被曹操发掘成才。" } };
+    s.FatherIds[id] = s.MotherIds[id] = -1;
     s.Persons.Add(p); s.AvailablePersons.Add(p); return p;
 }
 int n = 0;
 void Check(bool ok) { if (!ok) throw new Exception("Failed " + (n + 1)); n++; }
+// 来源标记和其他资料矛盾时，以保护为准。模拟读档后双亲引用已清空。
+var scenarioOfficer = Add();
+VirtualOfficerCleanup.RecordLegacyExclusions(s, true);
+Check(c.Confirm(s, new PersonList { scenarioOfficer }, manualSelection: true) == 0);
+s = new();
+var excluded = Add(); excluded.ExcludeFromLegacyCleanup = true;
+var orphan = Add(); s.FatherIds[orphan.ID] = 999999;
+var incomplete = Add(); s.MotherIds.Remove(incomplete.ID);
+var grownChild = Add(); grownChild.IsGeneratedChildren = true;
+var chronicled = Add(); chronicled.PersonBiography.History = "史实资料";
+var childBio = Add(); childBio.PersonBiography.Brief = "某之长子，某之长子。在200年1月于洛阳出生。";
+var withoutBio = Add(); withoutBio.PersonBiography = null;
+var wrongId = Add(); wrongId.PersonBiography.ID++;
+VirtualOfficerCleanup.RecordLegacyExclusions(s, false);
+s.FatherIds.Clear(); s.MotherIds.Clear();
+grownChild.IsGeneratedChildren = false;
+Check(c.Scan(s).Selectable.Count == 0);
+Check(c.Confirm(s, s.Persons, manualSelection: true) == 0);
+var annual = new VirtualOfficerCleanup { Automatic = true, AnnualThreshold = 0 };
+annual.YearPassed(s);
+Check(s.Persons.All(p => p.Alive));
+var eligible = Add();
+var selectedBeforeChange = c.Scan(s).Selectable;
+Check(selectedBeforeChange.Single() == eligible);
+eligible.PersonBiography.Romance = "演义资料";
+Check(c.Confirm(s, selectedBeforeChange, manualSelection: true) == 0 && eligible.Alive);
+s = new();
+var duplicate = Add();
+s.Persons.Add(new Person { ID = duplicate.ID, GeneratedBySearchOrRecruitment = false });
+Check(c.Confirm(s, new PersonList { duplicate }, manualSelection: true) == 0);
+s = new();
+var detached = Add();
+s.Persons.Clear();
+Check(c.Confirm(s, new PersonList { detached }, manualSelection: true) == 0);
+s = new();
+// 即使其他界面残留勾选标记，也只能快照本次列表。确认前重新取得的双亲信息必须生效。
+var historicalSelection = Add(); historicalSelection.GeneratedBySearchOrRecruitment = false;
+var adultSelection = Add(); adultSelection.Generation = 2;
+var unselected = Add();
+var selectedOfficer = Add(); selectedOfficer.StrengthIncludingExperience = 92;
+var newlyRelated = Add();
+var mixed = c.Scan(s);
+historicalSelection.Selected = adultSelection.Selected = selectedOfficer.Selected = newlyRelated.Selected = true;
+var snapshot = mixed.SelectedOfficers();
+Check(snapshot.SequenceEqual(new[] { selectedOfficer, newlyRelated }));
+selectedOfficer.Selected = newlyRelated.Selected = false;
+unselected.Selected = true;
+newlyRelated.Mother = historicalSelection;
+Check(c.Confirm(s, snapshot, manualSelection: true) == 1);
+Check(!selectedOfficer.Alive && historicalSelection.Alive && adultSelection.Alive && newlyRelated.Alive && unselected.Alive);
+s = new();
 // 原「0/3」场景：普通技能不再保护，高能力者仅可勾选，指定保留始终有效。
 var skilled = Add();
 skilled.Skills.Add(1);
@@ -126,6 +179,9 @@ Check(c.ConfirmLegacy(s, original, scan.Candidates) == 1 && !first.Alive && seco
 Check(grown.Alive && historical.Alive && broken.Alive && missing.Alive);
 Check(c.ConfirmLegacy(s, original, scan.Candidates) == 0);
 Check(scan.Selectable.SequenceEqual(new[] { legacyHigh, first, second }));
+legacyHigh.Selected = historical.Selected = grown.Selected = broken.Selected = missing.Selected = true;
+Check(scan.SelectedOfficers().Single() == legacyHigh);
+// 绕过界面传入受保护者，仍须在确认时拦截。
 var selection = new PersonList { legacyHigh, historical, grown, broken, missing, second };
 Check(c.ConfirmLegacy(s, null, selection, manualSelection: true) == 0);
 Check(c.ConfirmLegacy(s, original, selection, manualSelection: true) == 1);
