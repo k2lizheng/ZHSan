@@ -103,13 +103,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             var scenario = Session.Current.Scenario;
             var settings = scenario.OfficerCleanup;
-            var preview = settings.Candidates(scenario);
+            var scan = settings.Scan(scenario);
             var dialog = this.Plugins.OptionDialogPlugin;
             dialog.SetStyle("Small");
             dialog.SetTitle("虚拟武将管理");
             dialog.Clear();
-            dialog.AddOption("手动清理（" + preview.Count + "/" + settings.Count(scenario) + " 人，先预览）", null,
-                delegate { ConfirmOfficerCleanup(preview, false); });
+            dialog.AddOption("手动清理：可清 " + scan.Candidates.Count + " 人，共 " + scan.Identified.Count + " 人", null,
+                delegate { ConfirmOfficerCleanup(scan, false); });
             dialog.AddOption("扫描旧存档虚拟武将", null, ShowLegacyScan);
             dialog.AddOption("指定保留武将", null, delegate { SetOfficerProtection(true); });
             dialog.AddOption("取消指定保留", null, delegate { SetOfficerProtection(false); });
@@ -117,7 +117,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 if (!settings.Automatic)
                 {
-                    ConfirmOfficerCleanup(preview, true);
+                    ConfirmOfficerCleanup(scan, true);
                     return;
                 }
                 settings.Automatic = false;
@@ -169,18 +169,42 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             if (list.Count == 0)
             {
-                OfficerCleanupMessage("无符合条件者，旧档来源不明者已保留");
+                OfficerCleanupMessage("当前无可清理武将，旧档请单独扫描");
                 return;
             }
             ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.Browse,
                 true, true, false, false, list, null, "清理预览（" + list.Count + "人）", "");
         }
 
-        private void ConfirmOfficerCleanup(PersonList preview, bool automatic)
+        private void ShowRetentionReasons(VirtualOfficerCleanup.CleanupScan scan)
         {
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("首项保留原因");
+            dialog.Clear();
+            dialog.AddOption("可清理 " + scan.Candidates.Count + " 人，点击下方原因查看名单", null, ShowOfficerCleanup);
+            foreach (var group in scan.Retained)
+            {
+                var reason = group.Key;
+                var officers = group.Value;
+                dialog.AddOption(reason + "（" + officers.Count + " 人）", null, delegate
+                {
+                    ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.Browse,
+                        true, true, false, false, officers, null, "保留：" + reason, "");
+                });
+            }
+            dialog.AddOption("返回管理", null, ShowOfficerCleanup);
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private void ConfirmOfficerCleanup(VirtualOfficerCleanup.CleanupScan scan, bool automatic)
+        {
+            var preview = scan.Candidates;
             if (!automatic && preview.Count == 0)
             {
-                ShowOfficerPreview(preview);
+                if (scan.Retained.Count > 0) ShowRetentionReasons(scan);
+                else OfficerCleanupMessage("暂无新生成武将，旧档请点扫描旧存档");
                 return;
             }
             var scenario = Session.Current.Scenario;
@@ -190,6 +214,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             dialog.Clear();
             dialog.AddOption("取消并返回", null, ShowOfficerCleanup);
             dialog.AddOption("查看当前符合条件的 " + preview.Count + " 人", null, delegate { ShowOfficerPreview(preview); });
+            if (scan.Retained.Count > 0)
+                dialog.AddOption("查看保留原因及名单", null, delegate { ShowRetentionReasons(scan); });
             if (automatic)
             {
                 dialog.AddOption("开启全图年末清理（超过 " + scenario.OfficerCleanup.AnnualThreshold + " 人时执行）", null, delegate
@@ -226,7 +252,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private void ShowLegacyScan()
         {
             var scenario = Session.Current.Scenario;
-            VirtualOfficerCleanup.LegacyScan scan;
+            VirtualOfficerCleanup.CleanupScan scan;
             try
             {
                 scan = scenario.OfficerCleanup.ScanLegacy(scenario, ReadOriginalScenario(scenario));
@@ -249,6 +275,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 null, ShowOfficerCleanup);
             dialog.AddOption("保留 " + (scan.Identified.Count - scan.Candidates.Count) + " 人，待清理 " +
                 scan.Candidates.Count + " 人", null, ShowOfficerCleanup);
+            if (scan.Retained.Count > 0)
+                dialog.AddOption("查看保留原因及名单", null, delegate { ShowRetentionReasons(scan); });
             if (scan.Identified.Count > 0)
             {
                 dialog.AddOption("指定保留", null, delegate { SetOfficerProtection(true, scan.Identified); });
@@ -264,7 +292,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             dialog.ShowOptionDialog(ShowPosition.Center);
         }
 
-        private void ConfirmLegacyScan(VirtualOfficerCleanup.LegacyScan scan)
+        private void ConfirmLegacyScan(VirtualOfficerCleanup.CleanupScan scan)
         {
             var dialog = this.Plugins.OptionDialogPlugin;
             dialog.SetStyle("Small");

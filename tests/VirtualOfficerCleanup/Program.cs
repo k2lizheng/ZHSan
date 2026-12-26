@@ -11,6 +11,25 @@ Person Add()
 }
 int n = 0;
 void Check(bool ok) { if (!ok) throw new Exception("Failed " + (n + 1)); n++; }
+// 复现「0/3」：三名在场人物各自因不同规则被保留。
+var skilled = Add();
+skilled.Skills.Add(1);
+var threshold = Add();
+threshold.StrengthIncludingExperience = 70;
+var pinned = Add();
+pinned.KeepVirtualOfficer = true;
+pinned.Skills.Add(1);
+var review = c.Scan(s);
+Check(review.Identified.Count == 3 && review.Candidates.Count == 0);
+Check(review.Retained["拥有技能"].Single() == skilled);
+Check(review.Retained["五维最高值 ≥ 70"].Single() == threshold);
+Check(review.Retained["已指定保留"].Single() == pinned);
+Check(review.Retained.Values.Sum(group => group.Count) == 3);
+threshold.StrengthIncludingExperience = 69;
+Check(c.Scan(s).Candidates.Single() == threshold);
+Check(c.Confirm(s, review.Candidates) == 0);
+Check(c.Confirm(s, c.Scan(s).Candidates) == 1 && skilled.Alive && pinned.Alive);
+s = new();
 var old = Add(); old.GeneratedBySearchOrRecruitment = false;
 var custom = Add(); custom.ID = custom.Strain = 9000;
 var father = Add(); var child = Add(); child.Father = father;
@@ -79,7 +98,8 @@ Check(grown.ExcludeFromLegacyCleanup && broken.ExcludeFromLegacyCleanup && missi
 s.MotherIds[broken.ID] = -1; VirtualOfficerCleanup.RecordLegacyExclusions(s, false); Check(broken.ExcludeFromLegacyCleanup);
 Check(c.ScanLegacy(s, null) == null);
 original.ScenarioTitle = "不同剧本"; Check(c.ScanLegacy(s, original) == null); original.ScenarioTitle = s.ScenarioTitle;
-var scan = c.ScanLegacy(s, original); Check(scan.Identified.Count == 4 && scan.Candidates.SequenceEqual(new[] { first, second }));
+var scan = c.ScanLegacy(s, original); Check(scan.Retained.Values.Sum(group => group.Count) == 2);
+Check(scan.Identified.Count == 4 && scan.Candidates.SequenceEqual(new[] { first, second }));
 c.AnnualThreshold = 0; c.Automatic = true; c.YearPassed(s); Check(c.Count(s) == 0 && first.Alive && second.Alive);
 second.KeepVirtualOfficer = true; var newcomer = Legacy("预览后新增");
 Check(c.ConfirmLegacy(s, original, scan) == 1 && !first.Alive && second.Alive && newcomer.Alive);

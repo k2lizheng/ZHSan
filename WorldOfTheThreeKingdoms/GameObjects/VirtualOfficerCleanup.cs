@@ -44,17 +44,32 @@ namespace GameObjects
             }
         }
 
-        // 旧档仅允许单独手动扫描，绝不把推断结果写成新版本的来源标记。
-        internal sealed class LegacyScan
+        internal sealed class CleanupScan
         {
             internal readonly PersonList Identified = new PersonList();
             internal readonly PersonList Candidates = new PersonList();
+            internal readonly Dictionary<string, PersonList> Retained = new Dictionary<string, PersonList>();
+
+            internal void Add(Person p, string reason)
+            {
+                Identified.Add(p);
+                if (reason == null)
+                {
+                    Candidates.Add(p);
+                    return;
+                }
+                PersonList group;
+                if (!Retained.TryGetValue(reason, out group))
+                    Retained.Add(reason, group = new PersonList());
+                group.Add(p);
+            }
         }
 
         private static readonly Regex Discovery = new Regex(
             @"\A于([1-9][0-9]{0,3})年([1-9]|1[0-2])月在([^被。，\s]{1,32})被([^被。，\s]{1,32})发掘成才。");
 
-        internal LegacyScan ScanLegacy(GameScenario scenario, GameScenario original)
+        // 旧档仅允许单独手动扫描，绝不把推断结果写成新版本的来源标记。
+        internal CleanupScan ScanLegacy(GameScenario scenario, GameScenario original)
         {
             if (original == null || string.IsNullOrWhiteSpace(scenario.ScenarioTitle) ||
                 original.ScenarioTitle != scenario.ScenarioTitle ||
@@ -84,7 +99,7 @@ namespace GameObjects
                 originalNames.Add(person.Name);
             }
 
-            var scan = new LegacyScan();
+            var scan = new CleanupScan();
             var protectedIds = ProtectedIds(scenario);
             foreach (Person p in scenario.AvailablePersons)
             {
@@ -104,8 +119,7 @@ namespace GameObjects
                 if (p.YearAvailable != year || year < original.Date.Year || year > scenario.Date.Year ||
                     (year == original.Date.Year && month < original.Date.Month) ||
                     (year == scenario.Date.Year && month > scenario.Date.Month)) continue;
-                scan.Identified.Add(p);
-                if (protectedIds.Add(p.ID) && Eligible(p)) scan.Candidates.Add(p);
+                scan.Add(p, RetentionReason(p, protectedIds));
             }
             return scan;
         }
@@ -135,7 +149,7 @@ namespace GameObjects
             return true;
         }
 
-        internal int ConfirmLegacy(GameScenario scenario, GameScenario original, LegacyScan preview)
+        internal int ConfirmLegacy(GameScenario scenario, GameScenario original, CleanupScan preview)
         {
             var current = ScanLegacy(scenario, original);
             if (current == null) return 0;
@@ -194,33 +208,47 @@ namespace GameObjects
             return ids;
         }
 
-        private bool Eligible(Person p)
+        // 每人只列首个保留原因，预览、确认及年末清理共用同一判定。
+        private string RetentionReason(Person p, HashSet<int> protectedIds)
         {
-            if (p.KeepVirtualOfficer || p.Immortal || p.LocationArchitecture == null ||
-                p.LocationTroop != null || p.BelongedCaptive != null ||
-                (p.Status != PersonStatus.Normal && p.Status != PersonStatus.NoFaction) ||
-                p.OutsideTask != OutsideTaskKind.无 || p.TaskDays > 0 || p.ArrivingDays > 0 ||
-                p.RecruitmentMilitary != null || p.Spouse != null || p.huaiyun ||
-                p.Brothers.Count > 0 || p.WaitForFeiZi != null ||
-                p.Skills.Count > 0 || p.Stunts.Count > 0 || p.RealTitles.Count > 0 ||
-                p.UniqueTitles.Count > 0 || p.Treasures.Count > 0) return false;
+            if (p.KeepVirtualOfficer) return "已指定保留";
+            if (!protectedIds.Add(p.ID)) return "任职、部队或人物关联";
+            if (p.Immortal) return "不死武将";
+            if (p.LocationArchitecture == null || p.LocationTroop != null || p.BelongedCaptive != null ||
+                (p.Status != PersonStatus.Normal && p.Status != PersonStatus.NoFaction))
+                return "出征、被俘或状态受限";
+            if (p.OutsideTask != OutsideTaskKind.无 || p.TaskDays > 0 || p.ArrivingDays > 0 ||
+                p.RecruitmentMilitary != null) return "任务、移动或征兵中";
+            if (p.Spouse != null || p.huaiyun || p.Brothers.Count > 0 || p.WaitForFeiZi != null)
+                return "婚姻、亲属或结义关系";
+            if (p.Skills.Count > 0) return "拥有技能";
+            if (p.Stunts.Count > 0) return "拥有特技";
+            if (p.RealTitles.Count > 0 || p.UniqueTitles.Count > 0) return "拥有称号";
+            if (p.Treasures.Count > 0) return "持有宝物";
 
             // 按含经验的五维比较，避免因受伤、疲劳等临时减益误判。
             int command = p.CommandIncludingExperience, strength = p.StrengthIncludingExperience;
             int intelligence = p.IntelligenceIncludingExperience, politics = p.PoliticsIncludingExperience;
             int glamour = p.GlamourIncludingExperience;
-            return command < AbilityLimit && strength < AbilityLimit && intelligence < AbilityLimit &&
-                politics < AbilityLimit && glamour < AbilityLimit &&
-                command + strength + intelligence + politics + glamour < TotalLimit;
+            if (command >= AbilityLimit || strength >= AbilityLimit || intelligence >= AbilityLimit ||
+                politics >= AbilityLimit || glamour >= AbilityLimit) return "五维最高值 ≥ " + AbilityLimit;
+            if (command + strength + intelligence + politics + glamour >= TotalLimit)
+                return "五维总和 ≥ " + TotalLimit;
+            return null;
+        }
+
+        internal CleanupScan Scan(GameScenario scenario)
+        {
+            var protectedIds = ProtectedIds(scenario);
+            var scan = new CleanupScan();
+            foreach (Person p in scenario.AvailablePersons)
+                if (IsGeneratedOfficer(p)) scan.Add(p, RetentionReason(p, protectedIds));
+            return scan;
         }
 
         internal PersonList Candidates(GameScenario scenario)
         {
-            var protectedIds = ProtectedIds(scenario);
-            var result = new PersonList();
-            foreach (Person p in scenario.AvailablePersons)
-                if (IsGeneratedOfficer(p) && protectedIds.Add(p.ID) && Eligible(p)) result.Add(p);
-            return result;
+            return Scan(scenario).Candidates;
         }
 
         internal int Confirm(GameScenario scenario, PersonList preview)
