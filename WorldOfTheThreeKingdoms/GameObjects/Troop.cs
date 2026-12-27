@@ -1337,7 +1337,11 @@ namespace GameObjects
                         friendlyFightingForce += i.FightingForce;
                     }
                     float hostileToFriendlyRatio = (float)hostileFightingForce / friendlyFightingForce;
-                    if (GameObject.Chance((int)((hostileToFriendlyRatio - 1) * 10)) &&
+                    int retreatChance = (int)((hostileToFriendlyRatio - 1) * 10);
+                    var currentScenario = Session.Current.Scenario;
+                    if (currentScenario.OffensiveLevel > 0 && !currentScenario.IsPlayer(this.BelongedFaction))
+                        retreatChance = OffensivePolicy.RetreatChance(retreatChance, currentScenario.OffensiveLevel);
+                    if (GameObject.Chance(retreatChance) &&
                         (GameObject.Chance((int)((this.Leader.Calmness - this.Leader.Braveness + 10) * 4 * hostileToFriendlyRatio)) &&
                         (GameObject.Chance((int)(((this.Experience + (this.Army.FollowedLeader != null ? 1000 : this.Army.LeaderExperience)) / 2000 + 10) * hostileToFriendlyRatio))) ||
                             !this.BelongedFaction.AvailableMilitaryKinds.GetMilitaryKindList().GameObjects.Contains(this.Army.Kind)))

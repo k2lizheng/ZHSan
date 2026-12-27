@@ -2561,6 +2561,9 @@
     <Compile Include="..\WorldOfTheThreeKingdoms\GameObjects\GameScenario.cs">
       <Link>GameObjects\GameScenario.cs</Link>
     </Compile>
+    <Compile Include="..\WorldOfTheThreeKingdoms\GameObjects\OffensivePolicy.cs">
+      <Link>GameObjects\OffensivePolicy.cs</Link>
+    </Compile>
     <Compile Include="..\WorldOfTheThreeKingdoms\GameObjects\VirtualOfficerCleanup.cs">
       <Link>GameObjects\VirtualOfficerCleanup.cs</Link>
     </Compile>

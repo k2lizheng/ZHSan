@@ -149,6 +149,15 @@ namespace GameObjects
         [DataMember]
         public PersonList Persons = new PersonList();
 
+        // Missing in older saves. Keep zero equivalent to the original AI.
+        [DataMember(EmitDefaultValue = false)]
+        private int offensiveLevel;
+        public int OffensiveLevel
+        {
+            get { return OffensivePolicy.Normalize(offensiveLevel); }
+            set { offensiveLevel = OffensivePolicy.Normalize(value); }
+        }
+
         [DataMember]
         private VirtualOfficerCleanup officerCleanup;
         public VirtualOfficerCleanup OfficerCleanup
