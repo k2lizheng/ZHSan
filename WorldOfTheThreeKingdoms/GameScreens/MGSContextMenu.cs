@@ -103,13 +103,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             var scenario = Session.Current.Scenario;
             var settings = scenario.OfficerCleanup;
-            var preview = settings.Candidates(scenario);
+            var scan = settings.Scan(scenario);
             var dialog = this.Plugins.OptionDialogPlugin;
             dialog.SetStyle("Small");
             dialog.SetTitle("虚拟武将管理");
             dialog.Clear();
-            dialog.AddOption("手动清理（" + preview.Count + "/" + settings.Count(scenario) + " 人，先预览）", null,
-                delegate { ConfirmOfficerCleanup(preview, false); });
+            dialog.AddOption("手动清理（可勾选 " + scan.Selectable.Count + " 人，共 " + scan.Identified.Count + " 人）", null,
+                delegate { ConfirmOfficerCleanup(scan, false); });
             dialog.AddOption("扫描旧存档虚拟武将", null, ShowLegacyScan);
             dialog.AddOption("指定保留武将", null, delegate { SetOfficerProtection(true); });
             dialog.AddOption("取消指定保留", null, delegate { SetOfficerProtection(false); });
@@ -117,7 +117,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 if (!settings.Automatic)
                 {
-                    ConfirmOfficerCleanup(preview, true);
+                    ConfirmOfficerCleanup(scan, true);
                     return;
                 }
                 settings.Automatic = false;
@@ -169,27 +169,56 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             if (list.Count == 0)
             {
-                OfficerCleanupMessage("无符合条件者，旧档来源不明者已保留");
+                OfficerCleanupMessage("当前无可清理武将，旧档请单独扫描");
                 return;
             }
             ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.Browse,
                 true, true, false, false, list, null, "清理预览（" + list.Count + "人）", "");
         }
 
-        private void ConfirmOfficerCleanup(PersonList preview, bool automatic)
+        private void ShowRetentionReasons(VirtualOfficerCleanup.CleanupScan scan)
         {
-            if (!automatic && preview.Count == 0)
+            var dialog = this.Plugins.OptionDialogPlugin;
+            dialog.SetStyle("Small");
+            dialog.SetTitle("首项保留原因");
+            dialog.Clear();
+            dialog.AddOption("可清理 " + scan.Candidates.Count + " 人，点击下方原因查看名单", null, ShowOfficerCleanup);
+            foreach (var group in scan.Retained)
             {
-                ShowOfficerPreview(preview);
+                var reason = group.Key;
+                var officers = group.Value;
+                dialog.AddOption(reason + "（" + officers.Count + " 人）", null, delegate
+                {
+                    ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.Browse,
+                        true, true, false, false, officers, null, "保留：" + reason, "");
+                });
+            }
+            dialog.AddOption("返回管理", null, ShowOfficerCleanup);
+            dialog.EndAddOptions();
+            dialog.ShowOptionDialog(ShowPosition.Center);
+        }
+
+        private void ConfirmOfficerCleanup(VirtualOfficerCleanup.CleanupScan scan, bool automatic)
+        {
+            var preview = scan.Candidates;
+            if (!automatic && scan.Selectable.Count == 0)
+            {
+                if (scan.Retained.Count > 0) ShowRetentionReasons(scan);
+                else OfficerCleanupMessage("暂无新生成武将，旧档请点扫描旧存档");
                 return;
             }
             var scenario = Session.Current.Scenario;
             var dialog = this.Plugins.OptionDialogPlugin;
             dialog.SetStyle("Small");
-            dialog.SetTitle(automatic ? "开启自动清理？" : "确认清理？");
+            dialog.SetTitle(automatic ? "开启自动清理？" : "手动清理");
             dialog.Clear();
             dialog.AddOption("取消并返回", null, ShowOfficerCleanup);
-            dialog.AddOption("查看当前符合条件的 " + preview.Count + " 人", null, delegate { ShowOfficerPreview(preview); });
+            if (!automatic)
+                dialog.AddOption("勾选删除（忽略五维限制）", null, delegate { SelectOfficersForRemoval(scan, false); });
+            if (preview.Count > 0)
+                dialog.AddOption("查看符合五维条件的 " + preview.Count + " 人", null, delegate { ShowOfficerPreview(preview); });
+            if (scan.Retained.Count > 0)
+                dialog.AddOption("查看保留原因及名单", null, delegate { ShowRetentionReasons(scan); });
             if (automatic)
             {
                 dialog.AddOption("开启全图年末清理（超过 " + scenario.OfficerCleanup.AnnualThreshold + " 人时执行）", null, delegate
@@ -199,13 +228,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     ShowOfficerCleanup();
                 });
             }
-            else
+            else if (preview.Count > 0)
             {
-                dialog.AddOption("全图永久移除 " + preview.Count + " 人（含各势力）", null, delegate
-                {
-                    int removed = scenario.OfficerCleanup.Confirm(scenario, preview);
-                    OfficerCleanupMessage("已移除 " + removed + " 人，返回管理");
-                });
+                dialog.AddOption("按条件批量清理 " + preview.Count + " 人", null,
+                    delegate { ConfirmRemoval(preview, false, false); });
             }
             dialog.EndAddOptions();
             dialog.ShowOptionDialog(ShowPosition.Center);
@@ -226,7 +252,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private void ShowLegacyScan()
         {
             var scenario = Session.Current.Scenario;
-            VirtualOfficerCleanup.LegacyScan scan;
+            VirtualOfficerCleanup.CleanupScan scan;
             try
             {
                 scan = scenario.OfficerCleanup.ScanLegacy(scenario, ReadOriginalScenario(scenario));
@@ -249,32 +275,68 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 null, ShowOfficerCleanup);
             dialog.AddOption("保留 " + (scan.Identified.Count - scan.Candidates.Count) + " 人，待清理 " +
                 scan.Candidates.Count + " 人", null, ShowOfficerCleanup);
+            if (scan.Retained.Count > 0)
+                dialog.AddOption("查看保留原因及名单", null, delegate { ShowRetentionReasons(scan); });
             if (scan.Identified.Count > 0)
             {
                 dialog.AddOption("指定保留", null, delegate { SetOfficerProtection(true, scan.Identified); });
                 dialog.AddOption("取消指定保留", null, delegate { SetOfficerProtection(false, scan.Identified); });
             }
+            if (scan.Selectable.Count > 0)
+                dialog.AddOption("勾选删除（可选 " + scan.Selectable.Count + " 人，忽略五维）", null,
+                    delegate { SelectOfficersForRemoval(scan, true); });
             if (scan.Candidates.Count > 0)
             {
                 dialog.AddOption("查看待清理名单", null, delegate { ShowOfficerPreview(scan.Candidates); });
-                dialog.AddOption("手动清理（需备份和确认）", null, delegate { ConfirmLegacyScan(scan); });
+                dialog.AddOption("手动清理（需备份和确认）", null, delegate { ConfirmRemoval(scan.Candidates, true, false); });
             }
             dialog.AddOption("返回管理", null, ShowOfficerCleanup);
             dialog.EndAddOptions();
             dialog.ShowOptionDialog(ShowPosition.Center);
         }
 
-        private void ConfirmLegacyScan(VirtualOfficerCleanup.LegacyScan scan)
+        // 列表关闭并弹出 Frame 后再打开确认框，避免破坏界面栈。
+        private Action pendingOfficerConfirmation;
+
+        private void SelectOfficersForRemoval(VirtualOfficerCleanup.CleanupScan scan, bool legacy)
+        {
+            ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.DismissOfficer,
+                false, true, true, true, scan.Selectable, null, "勾选删除（忽略五维，确认后生效）", "");
+            this.Plugins.GameFramePlugin.SetOKFunction(delegate
+            {
+                var selected = scan.SelectedOfficers();
+                if (selected.Count > 0)
+                    pendingOfficerConfirmation = delegate { ConfirmRemoval(selected, legacy, true); };
+            });
+        }
+
+        private void ConfirmRemoval(PersonList preview, bool legacy, bool manualSelection)
         {
             var dialog = this.Plugins.OptionDialogPlugin;
             dialog.SetStyle("Small");
-            dialog.SetTitle("旧档推断可能有误");
+            dialog.SetTitle(legacy ? "旧档推断可能有误" : "确认永久移除？");
             dialog.Clear();
-            dialog.AddOption("取消并重新扫描", null, ShowLegacyScan);
-            dialog.AddOption("查看待清理名单", null, delegate { ShowOfficerPreview(scan.Candidates); });
-            dialog.AddOption("备份后全图永久移除 " + scan.Candidates.Count + " 人", null, delegate
+            dialog.AddOption("取消并返回", null, ShowOfficerCleanup);
+            dialog.AddOption("查看" + (manualSelection ? "已勾选" : "符合条件的") + preview.Count + " 人",
+                null, delegate
+                {
+                    ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.DismissOfficer,
+                        true, true, false, false, preview, null, "核对名单（确定后返回确认）", "");
+                    this.Plugins.GameFramePlugin.SetOKFunction(delegate
+                    {
+                        pendingOfficerConfirmation = delegate { ConfirmRemoval(preview, legacy, manualSelection); };
+                    });
+                });
+            string scope = manualSelection ? "仅移除勾选的 " : "全图按条件移除 ";
+            dialog.AddOption((legacy ? "备份后" : "") + scope + preview.Count + " 人", null, delegate
             {
                 var scenario = Session.Current.Scenario;
+                if (!legacy)
+                {
+                    int count = scenario.OfficerCleanup.Confirm(scenario, preview, manualSelection);
+                    OfficerCleanupMessage("已移除 " + count + " 人，返回管理");
+                    return;
+                }
                 string backup;
                 GameScenario original;
                 try
@@ -293,7 +355,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     OfficerCleanupMessage("备份或核对失败，未清理。请检查空存档位");
                     return;
                 }
-                int removed = scenario.OfficerCleanup.ConfirmLegacy(scenario, original, scan);
+                int removed = scenario.OfficerCleanup.ConfirmLegacy(scenario, original, preview, manualSelection);
                 OfficerCleanupMessage("已备份至 " + backup + "，移除 " + removed + " 人");
             });
             dialog.EndAddOptions();

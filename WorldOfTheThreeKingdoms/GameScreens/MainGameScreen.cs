@@ -557,6 +557,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             switch (result)
             {
                 case FrameResult.OK:
+                    if (this.Plugins.GameFramePlugin.Function == FrameFunction.DismissOfficer)
+                    {
+                        var confirm = pendingOfficerConfirmation;
+                        pendingOfficerConfirmation = null;
+                        confirm?.Invoke();
+                        break;
+                    }
                     this.screenManager.HandleFrameFunction(this.Plugins.GameFramePlugin.Function);
 
                     
