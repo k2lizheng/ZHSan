@@ -39,6 +39,24 @@ namespace ContextMenuPlugin
         {
         }
 
+        // Older resource packs and NoNvGuan menus may predate the AI setting.
+        // Only update the in-memory document, preserving custom entries and ordering.
+        private static void EnsureOffensiveLevelMenu(XmlDocument document)
+        {
+            XmlNode monarch = document.SelectSingleNode(
+                "/Root/MenuKindList/MenuKind[@Name='ArchitectureLeftClick']/MenuItem[@Name='Monarch']");
+            if (monarch == null || monarch.SelectSingleNode("MenuItem[@Name='OffensiveLevel']") != null)
+                return;
+
+            int id = 12;
+            while (monarch.SelectSingleNode("MenuItem[@ID='" + id + "']") != null) id++;
+            XmlElement item = document.CreateElement("MenuItem");
+            item.SetAttribute("ID", id.ToString());
+            item.SetAttribute("Name", "OffensiveLevel");
+            item.SetAttribute("DisplayName", "电脑进攻性");
+            monarch.InsertBefore(item, monarch.SelectSingleNode("MenuItem[@Name='ZhaoXianBang']"));
+        }
+
         public void LoadDataFromXMLDocument(string filename)
         {
             Font font;
@@ -47,6 +65,7 @@ namespace ContextMenuPlugin
             
             string xml = Platform.Current.LoadText(filename);
             document.LoadXml(xml);
+            EnsureOffensiveLevelMenu(document);
 
             XmlNode nextSibling = document.FirstChild.NextSibling;
             XmlNode node = nextSibling.ChildNodes.Item(0);
