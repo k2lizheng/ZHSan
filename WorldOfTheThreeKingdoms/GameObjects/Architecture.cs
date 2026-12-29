@@ -4277,7 +4277,7 @@ namespace GameObjects
                 return false;
             }
 
-            int remaining = policy == null ? 0 : this.ArmyScale;
+            int remaining = this.ArmyScale;
             if (policy != null && remaining - reserve < 6) return false;
             SortedBoundedSet<Troop> list = new SortedBoundedSet<Troop>(Session.Parameters.MaxAITroopCountCandidates, new SimulatingFightingForceComparer());
 
@@ -4289,7 +4289,7 @@ namespace GameObjects
             mList.SmallToBig = false;
             mList.ReSort();
 
-            //Label_0309:
+            var contacts = ContactArea.Area;
             foreach (Military military in mList)
             {
                 if (policy != null && remaining - military.Scales < reserve) continue;
@@ -4298,12 +4298,13 @@ namespace GameObjects
                 if (military.IsTransport) continue; //never deal with transports in this function
 
                 bool movable = false;
-                foreach (Point p in this.ArchitectureArea.GetContactArea(false).Area)
+                foreach (Point p in contacts)
                 {
                     if (this.ArchitectureArea.Area.Contains(p)) continue;
                     if (military.Kind.IsMovableOnPosition(p))
                     {
                         movable = true;
+                        break;
                     }
                 }
                 if (!movable) continue;
@@ -4366,6 +4367,8 @@ namespace GameObjects
             HashSet<Military> selectedMilitaries = new HashSet<Military>();
             HashSet<Point> takenPosition = new HashSet<Point>();
             bool ranOutOfArea = false;
+            GameArea available = null;
+            List<Point> positions = null;
 
             // Orders are staged before CreateTroop changes the garrison.
             int slots = policy?.Slots(destination.ID) ?? int.MaxValue;
@@ -4373,7 +4376,7 @@ namespace GameObjects
             {
                 if (policy == null)
                 {
-                    if (this.ArmyScale < reserve) break;
+                    if (remaining < reserve) break;
                 }
                 else
                 {
@@ -4392,21 +4395,26 @@ namespace GameObjects
                 if (personAlreadyOut) continue;
                 if (selectedMilitaries.Contains(troop2.Army)) continue;
 
-                GameArea allAvailableArea = this.GetAllAvailableArea(false);
-                GameArea sourceArea = new GameArea();
-                foreach (Point point in allAvailableArea.Area)
+                // Creation is deferred until the entire batch has reserved its tiles.
+                if (available == null)
+                {
+                    available = GetAllAvailableArea(false);
+                    positions = new List<Point>(available.Count);
+                }
+                positions.Clear();
+                foreach (Point point in available.Area)
                 {
                     if (!takenPosition.Contains(point) && troop2.IsMovableOnPosition(point))
                     {
-                        sourceArea.Area.Add(point);
+                        positions.Add(point);
                     }
                 }
-                if (sourceArea.Count == 0)
+                if (positions.Count == 0)
                 {
                     ranOutOfArea = true;
                     break;
                 }
-                Point position = sourceArea[GameObject.Random(sourceArea.Count)];
+                Point position = positions[GameObject.Random(positions.Count)];
 
                 Person leader = troop2.Candidates[0] as Person;
                 leader.Selected = true;
@@ -4481,74 +4489,30 @@ namespace GameObjects
 
         public bool IsSelfFoodEnoughForOffensive(LinkNode node, Routeway routeway)
         {
-            MilitaryList cropConsumptionOrderedList = Militaries;
-            cropConsumptionOrderedList.PropertyName = "FoodCostPerDay";
-            cropConsumptionOrderedList.IsNumber = true;
-            cropConsumptionOrderedList.ReSort();
-            PersonList leaderablePersonList = new PersonList();
-            foreach (Person p in this.Persons)
+            OffensiveFoodEstimate? estimate = null;
+            return HasOffensiveFood(node, ref estimate);
+        }
+
+        private bool HasOffensiveFood(LinkNode node, ref OffensiveFoodEstimate? estimate)
+        {
+            if (node.Kind == LinkKind.None) return false;
+            if (!estimate.HasValue)
             {
-                if (p.Command >= 40)
+                int commanders = 0;
+                foreach (Person p in Persons)
+                    if (p.Command >= 40) commanders++;
+
+                // Sort a local snapshot, never the city's live military list.
+                var costs = new List<OffensiveFoodEstimate.Unit>(Militaries.Count);
+                foreach (Military m in Militaries)
                 {
-                    leaderablePersonList.Add(p);
+                    if (m.Scales >= 3 && m.Morale >= 80 && m.Combativity >= 80 && m.InjuryQuantity < m.Kind.MinScale)
+                        costs.Add(new OffensiveFoodEstimate.Unit(m.FoodCostPerDay, m.Kind.Type == MilitaryType.水军));
                 }
+                estimate = new OffensiveFoodEstimate(costs, commanders, Militaries.SmallToBig);
             }
-            double consumptionRate = Session.Current.Scenario.GetDistance(this.ArchitectureArea, node.A.ArchitectureArea) / 50.0 + 1;
-            switch (node.Kind)
-            {
-                case LinkKind.None:
-                    return false;
-
-                case LinkKind.Land:
-                    {
-                        int crop = 0;
-                        int troopCnt = 0;
-                        foreach (Military m in cropConsumptionOrderedList)
-                        {
-                            if ((((m.Scales >= 3) && (m.Morale >= 80)) && (m.Combativity >= 80)) && (m.InjuryQuantity < m.Kind.MinScale) && m.Kind.Type != MilitaryType.水军)
-                            {
-                                crop += m.FoodCostPerDay;
-                                troopCnt++;
-                                if (troopCnt >= leaderablePersonList.Count) break;
-                            }
-                        }
-                        return (this.Food >= crop * consumptionRate * 1.1);
-                    }
-
-                case LinkKind.Water:
-                    {
-                        int crop = 0;
-                        int troopCnt = 0;
-                        foreach (Military m in cropConsumptionOrderedList)
-                        {
-                            if ((((m.Scales >= 3) && (m.Morale >= 80)) && (m.Combativity >= 80)) && (m.InjuryQuantity < m.Kind.MinScale) && m.Kind.Type == MilitaryType.水军)
-                            {
-                                crop += m.FoodCostPerDay;
-                                troopCnt++;
-                                if (troopCnt >= leaderablePersonList.Count) break;
-                            }
-                        }
-                        return (this.Food >= crop * consumptionRate * 1.1);
-                    }
-
-                case LinkKind.Both:
-                    {
-                        int crop = 0;
-                        int troopCnt = 0;
-                        foreach (Military m in cropConsumptionOrderedList)
-                        {
-                            if ((((m.Scales >= 3) && (m.Morale >= 80)) && (m.Combativity >= 80)) && (m.InjuryQuantity < m.Kind.MinScale))
-                            {
-                                crop += m.FoodCostPerDay;
-                                troopCnt++;
-                                if (troopCnt >= leaderablePersonList.Count) break;
-                            }
-                        }
-
-                        return (this.Food >= crop * consumptionRate * 1.1);
-                    }
-            }
-            return false;
+            double distance = Session.Current.Scenario.GetDistance(ArchitectureArea, node.A.ArchitectureArea);
+            return estimate.Value.Enough(node.Kind, Food, distance);
         }
 
         public Routeway BuildRouteway(LinkNode node, bool hasEnd)
@@ -11005,7 +10969,7 @@ namespace GameObjects
         /*
         reserve = reserveBase - i.A.ArmyScale：reserveBase 是我方预留基数，减敌方兵力作为额外要求，语义需核实。
         GameObject.Random(leader.Uncruelty * leader.Uncruelty * 10) > 0：当 Uncruelty == 0 时 Random(0) 行为未定义（可能返回 0 导致 > 0 为 false，即"不残忍反而不跳过"），建议改用 GameObject.Chance 并明确概率。
-        IsSelfFoodEnoughForOffensive(i, rw) 用 i 而非 candidate：bypass 场景下评估的是到 i 的路线（更远更保守），可能是故意保守，不改。
+        HasOffensiveFood 用 i 而非 candidate：bypass 场景下评估的是到 i 的路线（更远更保守），可能是故意保守，不改。
         二次校验 armyScaleHere < armyScaleRequiredForAttack 未减 reserve：与前面 + reserve 的筛选是"先严后宽"，逻辑自洽（ignoreReserve 时前面跳过筛选，后面用基础底线拦截），不改。
          */
         [DataMember(EmitDefaultValue = false)]
@@ -11079,6 +11043,7 @@ namespace GameObjects
             {
                 Architecture target = this.PlanArchitecture;
                 long? sourceForce = null;
+                OffensiveFoodEstimate? foodEstimate = null;
                 int? selectedRequirement = null;
                 LinkNode wayToTarget = null;
 
@@ -11250,7 +11215,7 @@ namespace GameObjects
                                 }
                             }
                         }
-                        if (!IsSelfFoodEnoughForOffensive(i, rw) && !this.IsFoodTwiceAbundant)
+                        if (!HasOffensiveFood(i, ref foodEstimate) && !this.IsFoodTwiceAbundant)
                         {
                             continue;
                         }
@@ -11355,7 +11320,7 @@ namespace GameObjects
                             else
                             {
                                 double foodRateBySeason = Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.GetSeason(routeway.Length));
-                                if (!(((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.IsSelfFoodEnoughForOffensive(wayToTarget, routeway)))
+                                if (!(((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.HasOffensiveFood(wayToTarget, ref foodEstimate)))
                                 {
                                     routeway.Building = false;
                                     this.PlanArchitecture = wayToTarget.A;
@@ -11417,7 +11382,7 @@ namespace GameObjects
                         if ((routeway != null && routeway.LastPoint != null) && ((routeway.LastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) <= this.Fund))
                         {
                             double foodRateBySeason = Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.GetSeason(routeway.Length));
-                            if (((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.IsSelfFoodEnoughForOffensive(wayToTarget, routeway))
+                            if (((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.HasOffensiveFood(wayToTarget, ref foodEstimate))
                             {
                                 this.PlanArchitecture = wayToTarget.A;
                                 Person firstHalfPerson = this.GetFirstHalfPerson("InformationAbility");

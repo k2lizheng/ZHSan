@@ -117,3 +117,40 @@ for (int i = 0; i < 1000000; i++)
 }
 allocated = GC.GetAllocatedBytesForCurrentThread() - start;
 Console.WriteLine($"10k convoys, 1M supply checks: {timer.ElapsedMilliseconds} ms, {allocated} bytes allocated.");
+
+// Compare with the original per-route scan on both sort orders, including
+// zero commanders, repeated costs and food exactly at the decision boundary.
+var random = new Random(12);
+int comparisons = 0;
+foreach (bool ascending in new[] { false, true })
+{
+    for (int n = 0; n < 500; n++)
+    {
+        int commanders = random.Next(12);
+        var units = new List<OffensiveFoodEstimate.Unit>();
+        int count = random.Next(90);
+        for (int i = 0; i < count; i++)
+            units.Add(new OffensiveFoodEstimate.Unit(random.Next(20) * 10, random.Next(3) == 0));
+        var ordered = ascending ? units.OrderBy(u => u.Cost).ToArray() : units.OrderByDescending(u => u.Cost).ToArray();
+        var estimate = new OffensiveFoodEstimate(units, commanders, ascending);
+        foreach (var kind in new[] { LinkKind.Land, LinkKind.Water, LinkKind.Both, LinkKind.None })
+        {
+            int cost = 0, used = 0;
+            foreach (var unit in ordered)
+            {
+                if (kind != LinkKind.Both && (kind == LinkKind.Water) != unit.Naval) continue;
+                cost += unit.Cost;
+                if (++used >= commanders) break;
+            }
+            double distance = random.NextDouble() * 400;
+            double needed = cost * (distance / 50.0 + 1) * 1.1;
+            int boundary = (int)Math.Ceiling(needed);
+            for (int food = boundary - 1; food <= boundary + 1; food++)
+            {
+                Check(estimate.Enough(kind, food, distance) == (kind != LinkKind.None && food >= needed), "Food decision");
+                comparisons++;
+            }
+        }
+    }
+}
+Console.WriteLine($"Passed {comparisons} food comparisons.");

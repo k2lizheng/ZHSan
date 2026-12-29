@@ -3,6 +3,61 @@ using System.Collections.Generic;
 
 namespace GameObjects
 {
+    // Valid only during one city's target selection, before any troops leave.
+    internal struct OffensiveFoodEstimate
+    {
+        internal struct Unit : IComparable<Unit>
+        {
+            internal readonly int Cost;
+            internal readonly bool Naval;
+
+            internal Unit(int cost, bool naval)
+            {
+                Cost = cost;
+                Naval = naval;
+            }
+
+            public int CompareTo(Unit other) => Cost.CompareTo(other.Cost);
+        }
+
+        private readonly int land;
+        private readonly int water;
+        private readonly int both;
+
+        internal OffensiveFoodEstimate(List<Unit> units, int commanders, bool ascending)
+        {
+            land = water = both = 0;
+            // Original scan counted the first eligible unit before testing the limit.
+            int limit = Math.Max(1, commanders);
+            int ships = 0, ground = 0;
+            units.Sort();
+            for (int i = 0; i < units.Count; i++)
+            {
+                Unit unit = units[ascending ? i : units.Count - 1 - i];
+                if (i < limit) both += unit.Cost;
+                if (unit.Naval)
+                {
+                    if (ships++ < limit) water += unit.Cost;
+                }
+                else if (ground++ < limit) land += unit.Cost;
+                if (ships >= limit && ground >= limit) break;
+            }
+        }
+
+        internal bool Enough(LinkKind kind, int food, double distance)
+        {
+            int cost;
+            switch (kind)
+            {
+                case LinkKind.Land: cost = land; break;
+                case LinkKind.Water: cost = water; break;
+                case LinkKind.Both: cost = both; break;
+                default: return false;
+            }
+            return food >= cost * (distance / 50.0 + 1) * 1.1;
+        }
+    }
+
     // Per allocation pass. Include existing convoys and successful departures
     // from the urgent pass before topping up the same destination.
     internal sealed class ReinforcementLedger
