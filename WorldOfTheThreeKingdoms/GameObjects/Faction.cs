@@ -1782,6 +1782,21 @@ namespace GameObjects
             Dictionary<Architecture, int> minFund = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> minFood = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> minTroop = new Dictionary<Architecture, int>();
+            var scenario = Session.Current.Scenario;
+            bool hell = scenario.OffensiveLevel == OffensivePolicy.Hell && !scenario.IsPlayer(this);
+            Dictionary<int, int> inbound = null;
+            if (hell && military && TransferingMilitaries != null && TransferingMilitaries.Count > 0)
+            {
+                inbound = new Dictionary<int, int>();
+                foreach (Military unit in TransferingMilitaries)
+                {
+                    if (unit.TargetArchitecture == null || unit.IsTransport) continue;
+                    int target = unit.TargetArchitecture.ID;
+                    int scale;
+                    inbound.TryGetValue(target, out scale);
+                    inbound[target] = scale + unit.Scales;
+                }
+            }
             Dictionary<Architecture, int> goodPerson = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodFund = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodFood = new Dictionary<Architecture, int>();
@@ -1848,7 +1863,11 @@ namespace GameObjects
                     }
                     minFund.Add(a, Math.Min(a.FundCeiling * 9 / 10, a.EnoughFund));
                     minFood.Add(a, Math.Min(a.FoodCeiling * 9 / 10, a.EnoughFood));
-
+                    if (hell && a.FrontLine && (a.HostileLine || a.PlanArchitecture != null || a.RecentlyAttacked > 0))
+                    {
+                        minTroop[a] = Math.Max(24, minTroop[a] + minTroop[a] / 4);
+                        minFood[a] = Math.Min(a.FoodCeiling * 9 / 10, minFood[a] + minFood[a] / 2);
+                    }
                     if (a.HostileLine || a.orientationFrontLine)
                     {
                         int troop = Math.Max(a.HostileScale, a.OrientationScale);
@@ -1905,9 +1924,12 @@ namespace GameObjects
                     if (!a.FrontLine && priority < 2) continue;
                     if (a.FrontLine && priority >= 2) continue;
 
-                    if (a.ArmyScale < minTroop[a] && military && (a.SuspendTroopTransfer <= 0 || urgent))
+                    int incoming = 0;
+                    if (inbound != null) inbound.TryGetValue(a.ID, out incoming);
+                    int deficitScale = OffensivePolicy.SupplyDeficit(minTroop[a], a.ArmyScale, incoming);
+                    if (deficitScale > 0 && military && (a.SuspendTroopTransfer <= 0 || urgent))
                     {
-                        int deficit = minTroop[a] * 2 - a.ArmyScale;
+                        int deficit = deficitScale;
 
                         List<GameObject> candidates = new List<GameObject>(srcArch.GameObjects);
                         candidates.Sort(new DistanceComparer(a));
@@ -1915,9 +1937,11 @@ namespace GameObjects
                         foreach (Architecture b in candidates)
                         {
                             if (b.Abandoned || b == a) continue;
-                            if (b.ArmyScale > goodTroop[b])
+                            int available = b.ArmyScale;
+                            int keep = hell ? OffensivePolicy.TransferReserve(goodTroop[b], available) : goodTroop[b];
+                            if (available > keep)
                             {
-                                int send = Math.Min(deficit, b.ArmyScale - goodTroop[b]);
+                                int send = Math.Min(deficit, available - keep);
                                 send = a.CallMilitary(b, send);
                                 if (send > 0)
                                 {
@@ -1934,7 +1958,10 @@ namespace GameObjects
                             foreach (Architecture b in candidates)
                             {
                                 if (b.Abandoned || b == a) continue;
-                                int send = Math.Min(deficit, b.ArmyScale - minTroop[b]);
+                                int available = b.ArmyScale;
+                                int spare = available - (hell ? OffensivePolicy.TransferReserve(minTroop[b], available) : minTroop[b]);
+                                if (hell && spare <= 0) continue;
+                                int send = Math.Min(deficit, spare);
                                 send = a.CallMilitary(b, send);
                                 if (send > 0)
                                 {
@@ -2298,7 +2325,7 @@ namespace GameObjects
             if (level > 0 && !scenario.IsPlayer(this))
             {
                 policy = campaignPolicy ?? (campaignPolicy = new OffensivePolicy());
-                policy.Begin(level);
+                policy.Begin(level, scenario.DaySince);
                 // Index existing fronts once. Later cities also see this turn's departures.
                 if (level >= 2)
                 {

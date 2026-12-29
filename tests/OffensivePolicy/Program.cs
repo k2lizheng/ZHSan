@@ -7,16 +7,16 @@ static void Check(bool ok, string description)
 }
 
 var policy = new OffensivePolicy();
-foreach (int level in new[] { -1, 0, 4, int.MaxValue })
+foreach (int level in new[] { -1, 0, 5, int.MaxValue })
 {
-    policy.Begin(level);
+    policy.Begin(level, 0);
     policy.Add(1, 50);
     Check(policy.Level == 0 && policy.Required(1, 123) == 123 &&
         policy.Slots(1) == int.MaxValue && policy.Reserve(0, 60) == 0, "Default mode");
 }
 for (int level = 1; level <= 3; level++)
 {
-    policy.Begin(level);
+    policy.Begin(level, 0);
     Check(policy.Required(9, 100) == 100 - 10 * level, "First wave");
     Check(policy.Reserve(0, 120) == 24 && policy.Reserve(0, 15) == 6, "Garrison floor");
     Check(policy.Reserve(100, 120) == 100 - 10 * level, "Threat reserve");
@@ -31,7 +31,7 @@ for (int level = 1; level <= 3; level++)
         Check(policy.Slots(9) == (level == 3 ? 19 : 7), "Count both cities");
         policy.Add(9, 25);
         Check(policy.Slots(9) == 0, "No overfill");
-        policy.Begin(level);
+        policy.Begin(level, 0);
         Check(policy.Priority(9) == 0 && policy.Slots(9) > 0, "Rebuild after losses");
     }
 }
@@ -47,3 +47,35 @@ for (int i = 0; i < 1000000; i++)
 long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
 Check(checksum == 377000000, "Mixed active and idle fronts");
 Console.WriteLine($"Passed. 1M decisions: {timer.ElapsedMilliseconds} ms, {allocated} bytes allocated.");
+
+policy.Begin(4, 719);
+Check(policy.Opening && policy.Level == 4, "Last opening day");
+Check(policy.HellPriority(1, false, true, 10) > policy.HellPriority(2, false, false, 10), "Empty city");
+Check(policy.Required(1, 101) == 51 && policy.Slots(1) == 40, "First assault");
+Check(policy.Reserve(0, 101) == 11 && policy.Reserve(0, 9) == 3 && policy.Reserve(100, 101) == 50, "Guard floor");
+Check(OffensivePolicy.TransferReserve(5, 120) == 12, "Rear guard");
+Check(OffensivePolicy.SupplyDeficit(60, 10, 50) == 0 &&
+      OffensivePolicy.SupplyDeficit(60, 10, 20) == 90, "Count incoming units");
+policy.Add(1, 4);
+Check(policy.Required(1, 101) == 26 && policy.Slots(1) == 36, "Reinforce");
+Check(policy.HellPriority(1, true, false, 20) > policy.HellPriority(2, true, false, 20), "Concentrate");
+policy.Add(1, 20);
+Check(policy.HellPriority(1, true, false, 20) < policy.HellPriority(2, true, false, 20), "Second front");
+policy.Add(1, 16);
+Check(policy.Slots(1) == 0, "Cap");
+policy.Begin(4, 720);
+Check(!policy.Opening && policy.Slots(1) == 40, "Late game");
+Check(policy.HellPriority(1, true, false, 20) > policy.HellPriority(2, false, false, 20), "Player priority");
+Check(policy.HellPriority(1, true, false, 5) > policy.HellPriority(2, true, false, 50), "Weak garrison");
+for (int i = 0; i < 1000; i++) policy.Add(i, 4);
+checksum = 0;
+timer.Restart();
+start = GC.GetAllocatedBytesForCurrentThread();
+for (int i = 0; i < 1000000; i++)
+{
+    int target = i % 2000;
+    checksum += policy.HellPriority(target, true, false, 20) + policy.Slots(target) + policy.Required(target, 100);
+}
+allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+Check(checksum == 2480500000L, "Hell mode stress test");
+Console.WriteLine($"Hell passed. 1M decisions: {timer.ElapsedMilliseconds} ms, {allocated} bytes allocated.");

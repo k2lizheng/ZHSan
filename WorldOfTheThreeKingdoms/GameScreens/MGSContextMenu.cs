@@ -106,7 +106,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             dialog.SetStyle("Small");
             dialog.SetTitle("电脑进攻性");
             dialog.Clear();
-            string[] names = { "普通（原有规则）", "积极（更早出兵）", "凶猛（多城增援）", "群狼（持续围攻）" };
+            string[] names = { "普通（原有规则）", "积极（更早出兵）", "凶猛（多城增援）", "群狼（持续围攻）", "群狼·地狱（多线强攻）" };
             for (int i = 0; i < names.Length; i++)
             {
                 int level = i;

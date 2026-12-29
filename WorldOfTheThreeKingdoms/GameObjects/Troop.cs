@@ -8843,6 +8843,9 @@ namespace GameObjects
                     }
                     currentArchitecture.Fund /= 10;
                     currentArchitecture.Food /= 10;
+                    if (Session.Current.Scenario.OffensiveLevel == OffensivePolicy.Hell &&
+                        !Session.Current.Scenario.IsPlayer(this.BelongedFaction))
+                        currentArchitecture.PursuitUntil = Session.Current.Scenario.DaySince + 60;
                     this.BelongedFaction.AddArchitectureKnownData(currentArchitecture);
                     this.WillArchitecture = currentArchitecture;
                     if (this.BelongedLegion != null)
