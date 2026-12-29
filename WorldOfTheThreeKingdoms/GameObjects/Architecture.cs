@@ -1706,6 +1706,16 @@ namespace GameObjects
 
         public int CallMilitary(Architecture src, int scale)
         {
+            return CallMilitary(src, scale, null);
+        }
+
+        internal int CallMilitary(Architecture src, int scale, ReinforcementLedger inbound)
+        {
+            // The source and route stay the same throughout this batch.
+            if (inbound != null && (scale < 6 || src.IsSurrounded() || IsSurrounded())) return 0;
+            double? distance = null;
+            bool checkLimit = inbound != null && Session.GlobalVariables.PopulationRecruitmentLimit;
+            int stationed = checkLimit ? ArmyQuantity : 0;
             MilitaryList leaderlessArmies = new MilitaryList();
             int transferredScale = 0;
 
@@ -1719,19 +1729,32 @@ namespace GameObjects
 
             foreach (Military i in leaderlessArmies.GetRandomList())
             {
-                if (i.Scales < i.MaxScale && this.IsTroopExceedsLimit)
+                if (i.Scales < i.MaxScale && (inbound == null ? IsTroopExceedsLimit
+                    : checkLimit && inbound.ExceedsLimit(ID, Population, stationed)))
                 {
                     continue;
                 }
                 if (i.Scales + transferredScale <= scale)
                 {
-                    src.TransferMilitary(i, this);
+                    if (inbound == null)
+                    {
+                        src.TransferMilitary(i, this);
+                    }
+                    else
+                    {
+                        if (!CanTransferMilitary(i)) continue;
+                        if (!distance.HasValue)
+                            distance = Math.Max(0, Session.Current.Scenario.GetDistance(src.ArchitectureArea, ArchitectureArea));
+                        if (!src.DispatchMilitary(i, this, distance.Value)) continue;
+                        inbound.Record(ID, i.Scales);
+                        SuspendTroopTransfer = 30;
+                    }
                     transferredScale += i.Scales;
                     if (transferredScale >= scale) return transferredScale;
                 }
             }
 
-            this.SuspendTroopTransfer = 30;
+            if (inbound == null) this.SuspendTroopTransfer = 30;
 
             return transferredScale;
         }
@@ -3063,69 +3086,60 @@ namespace GameObjects
 
 
 
-        public void  TransferMilitary(Military military, Architecture destination) // 运兵无需武将来运
+        private static bool CanTransferMilitary(Military unit)
         {
-            if (this.MilitaryCount == 0) return ;
-            MilitaryList list = new MilitaryList();
-            if ((military.Scales > 5) && (military.Morale >= 80) && (military.Combativity >= 80) && (military.InjuryQuantity < military.Kind.MinScale)
-                && !military.IsFewScaleNeedRetreat && military.Kind.Movable && military.Kind.Type != MilitaryType.水军)
+            return unit.Scales > 5 && unit.Morale >= 80 && unit.Combativity >= 80 &&
+                unit.InjuryQuantity < unit.Kind.MinScale && !unit.IsFewScaleNeedRetreat &&
+                unit.Kind.Movable && unit.Kind.Type != MilitaryType.水军;
+        }
+
+        public void TransferMilitary(Military military, Architecture destination)
+        {
+            if (MilitaryCount == 0 || IsSurrounded() || destination.IsSurrounded()) return;
+            if (CanTransferMilitary(military))
             {
-                list.Add(military);
+                double distance = Session.Current.Scenario.GetDistance(ArchitectureArea, destination.ArchitectureArea);
+                if (DispatchMilitary(military, destination, distance)) return;
             }
+            // Existing orders can relocate officers separately even if the unit stays.
+            MoveTransferOfficers(military, destination);
+        }
 
-            PersonList pl = new PersonList();
-            Military military2 = military;
-            if ((military2.FollowedLeader != null) && this.Persons.HasGameObject(military2.FollowedLeader) &&
-                    military2.FollowedLeader.WaitForFeiZi == null && military2.FollowedLeader.LocationTroop == null
-                    && !this.BelongedFaction.MayorList.GameObjects.Contains(military2.FollowedLeader))
+        private bool DispatchMilitary(Military unit, Architecture destination, double distance)
+        {
+            int fund = unit.TransferFundCost(distance);
+            int food = unit.TransferFoodCost(distance);
+            if (Fund < (int)(fund * (1 - TroopTransportFundRate)) ||
+                Food < (int)(food * (1 - TroopTransportFoodRate))) return false;
 
-            {
-                    pl.Add(military2.FollowedLeader);
-            }
+            DecreaseFund(fund);
+            DecreaseFood(food);
+            unit.StartingArchitecture = this;
+            unit.TargetArchitecture = destination;
+            unit.ArrivingDays = Math.Max(1, (int)(unit.TransferDays(distance) * (1 - TroopTransportDayRate)));
+            RemoveMilitary(unit);
+            BelongedFaction.TransferingMilitaries.Add(unit);
+            BelongedFaction.TransferingMilitaryCount++;
+            MoveTransferOfficers(unit, destination);
+            return true;
+        }
 
-             if ((((military2.Leader != null) && (military2.LeaderExperience >= 10)) && (((military2.Leader.Strength >= 80) || (military2.Leader.Command >= 80)) || military2.Leader.HasLeaderValidTitle))
-                    && this.Persons.HasGameObject(military2.Leader) && military2.Leader.WaitForFeiZi == null && military2.Leader.LocationTroop == null
-                    && !this.BelongedFaction.MayorList.GameObjects.Contains(military2.Leader))
+        private void MoveTransferOfficers(Military unit, Architecture destination)
+        {
+            Person follower = unit.FollowedLeader;
+            Person leader = unit.Leader;
+            bool sendFollower = CanTransferOfficer(follower);
+            bool sendLeader = leader != null && unit.LeaderExperience >= 10 &&
+                (leader.Strength >= 80 || leader.Command >= 80 || leader.HasLeaderValidTitle) && CanTransferOfficer(leader);
+            if (sendFollower) follower.MoveToArchitecture(destination);
+            if (sendLeader && leader != follower) leader.MoveToArchitecture(destination);
+        }
 
-             {
-
-                    pl.Add(military2.Leader);
-             }
-
-             if (!this.IsSurrounded() && !destination.IsSurrounded ())
-             {
-                 if (list.Count > 0)
-                 {
-                     double distance = (double)Session.Current.Scenario.GetDistance(this.ArchitectureArea, destination.ArchitectureArea);
-                     foreach (Military m in list)
-                     {
-                         int fundCost = (int) (military.TransferFundCost(distance) * (1 - this.TroopTransportFundRate));
-                         int foodCost = (int) (military.TransferFoodCost(distance) * (1 - this.TroopTransportFoodRate));
-                         if (this.Fund >= fundCost &&
-                            this.Food >= foodCost)
-                         {
-                             this.DecreaseFund(military.TransferFundCost(distance));
-                             this.DecreaseFood(military.TransferFoodCost(distance));
-                             m.StartingArchitecture = this;
-                             m.TargetArchitecture = destination;
-                             m.ArrivingDays = Math.Max(1, (int) (m.TransferDays(distance) * (1 - this.TroopTransportDayRate)));
-                             this.RemoveMilitary(m);
-                             this.BelongedFaction.TransferingMilitaries.Add(m);
-                             this.BelongedFaction.TransferingMilitaryCount++;
-                         }
-                     }
-
-                 }
-
-                 if (pl.Count > 0)
-                 {
-                     foreach (Person p in pl)
-                     {
-                         p.MoveToArchitecture(destination);
-                     }
-                 }
-             }
-          }
+        private bool CanTransferOfficer(Person person)
+        {
+            return person != null && Persons.HasGameObject(person) && person.WaitForFeiZi == null &&
+                person.LocationTroop == null && !BelongedFaction.MayorList.GameObjects.Contains(person);
+        }
 
         private Troop BuildTroopForTransfer(Military military, Architecture destination)
         {

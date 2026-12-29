@@ -3,6 +3,44 @@ using System.Collections.Generic;
 
 namespace GameObjects
 {
+    // Per allocation pass. Include existing convoys and successful departures
+    // from the urgent pass before topping up the same destination.
+    internal sealed class ReinforcementLedger
+    {
+        private struct Incoming
+        {
+            public int Combat;
+            public int Total;
+        }
+
+        private readonly Dictionary<int, Incoming> incoming = new Dictionary<int, Incoming>();
+
+        internal void Record(int target, int scale, bool transport = false)
+        {
+            if (scale <= 0) return;
+            Incoming current;
+            incoming.TryGetValue(target, out current);
+            if (!transport) current.Combat += scale;
+            current.Total += scale;
+            incoming[target] = current;
+        }
+
+        internal int Deficit(int target, int minimum, int stationed)
+        {
+            Incoming current;
+            incoming.TryGetValue(target, out current);
+            return OffensivePolicy.SupplyDeficit(minimum, stationed, current.Combat);
+        }
+
+        internal bool ExceedsLimit(int target, int population, int stationedQuantity)
+        {
+            // Mirror Architecture.IsTroopExceedsLimit, including transport units.
+            Incoming current;
+            incoming.TryGetValue(target, out current);
+            return population < (long)stationedQuantity + current.Total;
+        }
+    }
+
     // One instance per computer faction, reused between turns. Never serialized.
     internal sealed class OffensivePolicy
     {

@@ -79,3 +79,41 @@ for (int i = 0; i < 1000000; i++)
 allocated = GC.GetAllocatedBytesForCurrentThread() - start;
 Check(checksum == 2480500000L, "Hell mode stress test");
 Console.WriteLine($"Hell passed. 1M decisions: {timer.ElapsedMilliseconds} ms, {allocated} bytes allocated.");
+
+var inbound = new ReinforcementLedger();
+inbound.Record(10, 12);
+inbound.Record(10, 6, transport: true);
+Check(inbound.Deficit(10, 30, 8) == 40, "Transports do not count as combat reinforcements");
+Check(!inbound.ExceedsLimit(10, 118, 100) && inbound.ExceedsLimit(10, 117, 100), "Population limit includes transports");
+inbound.Record(10, 0);
+Check(inbound.Deficit(10, 30, 8) == 40, "Failed dispatch");
+inbound.Record(10, 40);
+Check(inbound.Deficit(10, 50, 8) == 0, "Second pass includes actual first-pass transfers");
+Check(inbound.Deficit(11, 50, 8) == 92, "Independent destination");
+Check(new ReinforcementLedger().Deficit(10, 50, 8) == 92, "No stale counts on reload");
+Console.WriteLine("Reinforcement checks passed.");
+
+// Compare an indexed pass against the same per-city totals with 10,000 convoys.
+const int cities = 250;
+var scaleByCity = new int[cities];
+var combatByCity = new int[cities];
+var batch = new ReinforcementLedger();
+for (int i = 0; i < 10000; i++)
+{
+    int target = i % cities, scale = 6 + i % 23;
+    bool transport = i % 7 == 0;
+    batch.Record(target, scale, transport);
+    scaleByCity[target] += scale;
+    if (!transport) combatByCity[target] += scale;
+}
+timer.Restart();
+start = GC.GetAllocatedBytesForCurrentThread();
+for (int i = 0; i < 1000000; i++)
+{
+    int target = i % cities;
+    Check(batch.Deficit(target, 2000, 100) == 3900 - combatByCity[target], "Combat total");
+    Check(batch.ExceedsLimit(target, 99 + scaleByCity[target], 100), "Total reaches population limit");
+    Check(!batch.ExceedsLimit(target, 100 + scaleByCity[target], 100), "Exact population limit");
+}
+allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+Console.WriteLine($"10k convoys, 1M supply checks: {timer.ElapsedMilliseconds} ms, {allocated} bytes allocated.");

@@ -1774,9 +1774,22 @@ namespace GameObjects
             }
         }
 
+        private static int TransferDeficit(Architecture target, int minimum, ReinforcementLedger inbound)
+        {
+            int stationed = target.ArmyScale;
+            return inbound != null ? inbound.Deficit(target.ID, minimum, stationed)
+                : OffensivePolicy.SupplyDeficit(minimum, stationed, 0);
+        }
+
+        private static List<GameObject> TransferSources(ArchitectureList sources, Architecture target)
+        {
+            var candidates = new List<GameObject>(sources.GameObjects);
+            candidates.Sort(new DistanceComparer(target));
+            return candidates;
+        }
+
         public void AllocationTransfer(ArchitectureList srcArch, ArchitectureList destArch, bool resource, bool person, bool military)
         {
-            ArchitectureList scope = new ArchitectureList();
 
             Dictionary<Architecture, int> minPerson = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> minFund = new Dictionary<Architecture, int>();
@@ -1784,19 +1797,16 @@ namespace GameObjects
             Dictionary<Architecture, int> minTroop = new Dictionary<Architecture, int>();
             var scenario = Session.Current.Scenario;
             bool hell = scenario.OffensiveLevel == OffensivePolicy.Hell && !scenario.IsPlayer(this);
-            Dictionary<int, int> inbound = null;
-            if (hell && military && TransferingMilitaries != null && TransferingMilitaries.Count > 0)
+            var inbound = hell && military ? new ReinforcementLedger() : null;
+            if (inbound != null && TransferingMilitaries != null)
             {
-                inbound = new Dictionary<int, int>();
                 foreach (Military unit in TransferingMilitaries)
                 {
-                    if (unit.TargetArchitecture == null || unit.IsTransport) continue;
-                    int target = unit.TargetArchitecture.ID;
-                    int scale;
-                    inbound.TryGetValue(target, out scale);
-                    inbound[target] = scale + unit.Scales;
+                    if (unit.TargetArchitectureID < 0 || unit.Kind == null || unit.Kind.MinScale <= 0) continue;
+                    inbound.Record(unit.TargetArchitectureID, unit.Scales, unit.IsTransport);
                 }
             }
+            var threatened = new HashSet<Architecture>();
             Dictionary<Architecture, int> goodPerson = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodFund = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodFood = new Dictionary<Architecture, int>();
@@ -1833,9 +1843,8 @@ namespace GameObjects
             {
                 if (!a.Abandoned)
                 {
-                    scope.Add(a);
-
-                    if (a.HasHostileTroopsInView() || a.RecentlyAttacked > 0)
+                    if (a.HasHostileTroopsInView()) threatened.Add(a);
+                    if (threatened.Contains(a) || a.RecentlyAttacked > 0)
                     {
                         minPerson.Add(a, a.EnoughPeople + a.JianzhuGuimo * 3);
                         minTroop.Add(a, a.TroopReserveScale); // defensiveCampaign will deal with this
@@ -1907,32 +1916,24 @@ namespace GameObjects
                 }
             }
 
-            scope.PropertyName = "Population";
-            scope.SmallToBig = false;
-            scope.IsNumber = true;
-            scope.ReSort();
-
             for (int priority = 0; priority < 3; ++priority)
             {
                 foreach (Architecture a in destArch)
                 {
                     if (a.Abandoned) continue;
 
-                    if (!a.HasHostileTroopsInView() && priority < 1) continue;
-                    if (a.HasHostileTroopsInView() && priority >= 1) continue;
+                    // Transfers do not move enemies. Use the same snapshot for all phases.
+                    bool underAttack = threatened.Contains(a);
+                    if (!a.FrontLine && underAttack && !hell) continue;
+                    if ((underAttack ? 0 : a.FrontLine ? 1 : 2) != priority) continue;
 
-                    if (!a.FrontLine && priority < 2) continue;
-                    if (a.FrontLine && priority >= 2) continue;
-
-                    int incoming = 0;
-                    if (inbound != null) inbound.TryGetValue(a.ID, out incoming);
-                    int deficitScale = OffensivePolicy.SupplyDeficit(minTroop[a], a.ArmyScale, incoming);
-                    if (deficitScale > 0 && military && (a.SuspendTroopTransfer <= 0 || urgent))
+                    List<GameObject> candidates = null;
+                    int deficitScale = military && (a.SuspendTroopTransfer <= 0 || urgent)
+                        ? TransferDeficit(a, minTroop[a], inbound) : 0;
+                    if (deficitScale > 0)
                     {
                         int deficit = deficitScale;
-
-                        List<GameObject> candidates = new List<GameObject>(srcArch.GameObjects);
-                        candidates.Sort(new DistanceComparer(a));
+                        candidates = TransferSources(srcArch, a);
 
                         foreach (Architecture b in candidates)
                         {
@@ -1942,7 +1943,7 @@ namespace GameObjects
                             if (available > keep)
                             {
                                 int send = Math.Min(deficit, available - keep);
-                                send = a.CallMilitary(b, send);
+                                send = a.CallMilitary(b, send, inbound);
                                 if (send > 0)
                                 {
                                     deficit -= send;
@@ -1962,7 +1963,7 @@ namespace GameObjects
                                 int spare = available - (hell ? OffensivePolicy.TransferReserve(minTroop[b], available) : minTroop[b]);
                                 if (hell && spare <= 0) continue;
                                 int send = Math.Min(deficit, spare);
-                                send = a.CallMilitary(b, send);
+                                send = a.CallMilitary(b, send, inbound);
                                 if (send > 0)
                                 {
                                     deficit -= send;
@@ -1979,8 +1980,7 @@ namespace GameObjects
                     {
                         int deficit = minPerson[a] - a.PersonCount - a.MovingPersonCount;
 
-                        List<GameObject> candidates = new List<GameObject>(srcArch.GameObjects);
-                        candidates.Sort(new DistanceComparer(a));
+                        if (candidates == null) candidates = TransferSources(srcArch, a);
 
                         foreach (Architecture b in candidates)
                         {
@@ -2025,7 +2025,7 @@ namespace GameObjects
                             foreach (Architecture b in candidates)
                             {
                                 if (b.Abandoned || b == a) continue;
-                                if (b.PersonCount + b.MovingPersonCount > 1 && !b.HasHostileTroopsInView() && b.RecentlyAttacked == 0)
+                                if (b.PersonCount + b.MovingPersonCount > 1 && !threatened.Contains(b) && b.RecentlyAttacked == 0)
                                 {
                                     int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - minPerson[b]);
                                     send = a.CallPeople(b, send);
@@ -2052,13 +2052,12 @@ namespace GameObjects
 
                         if (deficitFund > 0 || deficitFood > 0)
                         {
-                            List<GameObject> candidates = new List<GameObject>(srcArch.GameObjects);
-                            candidates.Sort(new DistanceComparer(a));
+                            if (candidates == null) candidates = TransferSources(srcArch, a);
 
                             foreach (Architecture b in candidates)
                             {
                                 if (b.Abandoned || b == a) continue;
-                                if (!b.withoutTruceFrontline && !b.HasHostileTroopsInView())
+                                if (!b.withoutTruceFrontline && !threatened.Contains(b))
                                 {
                                     if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
                                     {
@@ -2081,7 +2080,7 @@ namespace GameObjects
                                 foreach (Architecture b in candidates)
                                 {
                                     if (b.Abandoned || b == a) continue;
-                                    if (!b.HasHostileTroopsInView())
+                                    if (!threatened.Contains(b))
                                     {
                                         if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
                                         {
@@ -2105,7 +2104,7 @@ namespace GameObjects
                                 foreach (Architecture b in candidates)
                                 {
                                     if (b.Abandoned || b == a) continue;
-                                    if (!b.HasHostileTroopsInView())
+                                    if (!threatened.Contains(b))
                                     {
                                         if (b.Fund >= goodFund[b] || b.Food >= goodFood[b])
                                         {
@@ -2133,20 +2132,23 @@ namespace GameObjects
             {
                 if (a.Abandoned) continue;
 
-                if (a.ArmyScale < goodTroop[a] && military && a.SuspendTroopTransfer <= 0)
+                List<GameObject> candidates = null;
+                int deficitScale = military && a.SuspendTroopTransfer <= 0
+                    ? TransferDeficit(a, goodTroop[a], inbound) : 0;
+                if (deficitScale > 0)
                 {
-                    int deficit = goodTroop[a] * 2 - a.ArmyScale;
-
-                    List<GameObject> candidates = new List<GameObject>(srcArch.GameObjects);
-                    candidates.Sort(new DistanceComparer(a));
+                    int deficit = deficitScale;
+                    candidates = TransferSources(srcArch, a);
 
                     foreach (Architecture b in candidates)
                     {
                         if (b.Abandoned || b == a) continue;
-                        if (b.ArmyScale > goodTroop[b])
+                        int available = b.ArmyScale;
+                        int keep = hell ? OffensivePolicy.TransferReserve(goodTroop[b], available) : goodTroop[b];
+                        if (available > keep)
                         {
-                            int send = Math.Min(deficit, b.ArmyScale - goodTroop[b]);
-                            send = a.CallMilitary(b, send);
+                            int send = Math.Min(deficit, available - keep);
+                            send = a.CallMilitary(b, send, inbound);
                             if (send > 0)
                             {
                                 deficit -= send;
@@ -2164,8 +2166,7 @@ namespace GameObjects
                 {
                     int deficit = goodPerson[a] - a.PersonCount - a.MovingPersonCount;
 
-                    List<GameObject> candidates = new List<GameObject>(srcArch.GameObjects);
-                    candidates.Sort(new DistanceComparer(a));
+                    if (candidates == null) candidates = TransferSources(srcArch, a);
 
                     foreach (Architecture b in candidates)
                     {
@@ -2195,13 +2196,12 @@ namespace GameObjects
 
                     if (deficitFund > 0 || deficitFood > 0)
                     {
-                        List<GameObject> candidates = new List<GameObject>(srcArch.GameObjects);
-                        candidates.Sort(new DistanceComparer(a));
+                        if (candidates == null) candidates = TransferSources(srcArch, a);
 
                         foreach (Architecture b in candidates)
                         {
                             if (b.Abandoned || b == a) continue;
-                            if (!b.withoutTruceFrontline && !b.HasHostileTroopsInView())
+                            if (!b.withoutTruceFrontline && !threatened.Contains(b))
                             {
                                 if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
                                 {
@@ -2224,7 +2224,7 @@ namespace GameObjects
                             foreach (Architecture b in candidates)
                             {
                                 if (b.Abandoned || b == a) continue;
-                                if (!b.HasHostileTroopsInView())
+                                if (!threatened.Contains(b))
                                 {
                                     if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
                                     {
