@@ -1210,7 +1210,7 @@ namespace GameObjects
            // this.DiplomaticRelationAI();
             this.AICampaign(policy);
             this.OutsideTacticsAI();
-            this.AIWork(false);
+            this.AIWork(false, policy != null && policy.Opening);
             this.InsideTacticsAI();
             this.AIExpand();
             this.AIDiplomaticTactics();
@@ -1706,6 +1706,16 @@ namespace GameObjects
 
         public int CallMilitary(Architecture src, int scale)
         {
+            return CallMilitary(src, scale, null);
+        }
+
+        internal int CallMilitary(Architecture src, int scale, ReinforcementLedger inbound)
+        {
+            // The source and route stay the same throughout this batch.
+            if (inbound != null && (scale < 6 || src.IsSurrounded() || IsSurrounded())) return 0;
+            double? distance = null;
+            bool checkLimit = inbound != null && Session.GlobalVariables.PopulationRecruitmentLimit;
+            int stationed = checkLimit ? ArmyQuantity : 0;
             MilitaryList leaderlessArmies = new MilitaryList();
             int transferredScale = 0;
 
@@ -1719,19 +1729,32 @@ namespace GameObjects
 
             foreach (Military i in leaderlessArmies.GetRandomList())
             {
-                if (i.Scales < i.MaxScale && this.IsTroopExceedsLimit)
+                if (i.Scales < i.MaxScale && (inbound == null ? IsTroopExceedsLimit
+                    : checkLimit && inbound.ExceedsLimit(ID, Population, stationed)))
                 {
                     continue;
                 }
                 if (i.Scales + transferredScale <= scale)
                 {
-                    src.TransferMilitary(i, this);
+                    if (inbound == null)
+                    {
+                        src.TransferMilitary(i, this);
+                    }
+                    else
+                    {
+                        if (!CanTransferMilitary(i)) continue;
+                        if (!distance.HasValue)
+                            distance = Math.Max(0, Session.Current.Scenario.GetDistance(src.ArchitectureArea, ArchitectureArea));
+                        if (!src.DispatchMilitary(i, this, distance.Value)) continue;
+                        inbound.Record(ID, i.Scales);
+                        SuspendTroopTransfer = 30;
+                    }
                     transferredScale += i.Scales;
                     if (transferredScale >= scale) return transferredScale;
                 }
             }
 
-            this.SuspendTroopTransfer = 30;
+            if (inbound == null) this.SuspendTroopTransfer = 30;
 
             return transferredScale;
         }
@@ -2088,7 +2111,7 @@ namespace GameObjects
             }
         }
 
-        private void AIWork(bool forPlayer)
+        private void AIWork(bool forPlayer, bool opening = false)
         {
             this.StopAllWork();
             if (!this.HasPerson()) return;
@@ -2158,8 +2181,15 @@ namespace GameObjects
                 int number = 0;
                 if (!recentlyAttacked) // 最近没有受到攻击
                 {
+                    bool assignTrainer = opening && needTrain && Persons.Count >= 2 && IsFoodEnough;
                     foreach (Person p in this.Persons)
                     {
+                        if (assignTrainer)
+                        {
+                            assignWork(p, ArchitectureWorkKind.训练, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
+                            assignTrainer = false;
+                            continue;
+                        }
                         p.resetPreferredWorkkind(need);
                         number = StaticMethods.Random(100);
                         if (number < 90) // 90%做第一选择
@@ -2204,11 +2234,12 @@ namespace GameObjects
                 if (!forPlayer)
                 {
 
+                    bool mobilize = opening && IsFoodEnough && IsFundEnough && ArmyScale < MaxSupportableTroopScale;
                     bool needRecruit = false;
                     bool lotsOfPopulation = GameObject.Chance((int)((((float)this.Population / (float)this.PopulationCeiling) * 100f - 50f) * 2.5));
-                    if ((recentlyAttacked || this.BelongedFaction.PlanTechniqueArchitecture != this) && this.Kind.HasPopulation && ((recentlyAttacked || GameObject.Random((int)this.BelongedFaction.Leader.StrategyTendency + 1) == 0) && this.RecruitmentAvail()))
+                    if ((mobilize || recentlyAttacked || this.BelongedFaction.PlanTechniqueArchitecture != this) && this.Kind.HasPopulation && ((mobilize || recentlyAttacked || GameObject.Random((int)this.BelongedFaction.Leader.StrategyTendency + 1) == 0) && this.RecruitmentAvail()))
                     {
-                        if (this.ArmyScale < this.FewArmyScale || lotsOfPopulation)
+                        if (mobilize || this.ArmyScale < this.FewArmyScale || lotsOfPopulation)
                         {
                             needRecruit = true;
                         }
@@ -2248,7 +2279,7 @@ namespace GameObjects
                                 / (this.HostileLine ? Session.Parameters.AIRecruitPopulationCapHostilelineMultiply : 1);
                         }
                     }
-                    needRecruit = needRecruit && (GameObject.Chance(this.Persons.Count * 25) || (!need[0] && !need[1] && !need[2])); // 太少武将在城内时就不要补充了，先搞好内政更重要
+                    needRecruit = needRecruit && (mobilize || GameObject.Chance(this.Persons.Count * 25) || (!need[0] && !need[1] && !need[2])); // 太少武将在城内时就不要补充了，先搞好内政更重要
                     needRecruit = needRecruit && (this.Population > this.PopulationCeiling / 5);
                     if (needRecruit)
                     {
@@ -3055,69 +3086,60 @@ namespace GameObjects
 
 
 
-        public void  TransferMilitary(Military military, Architecture destination) // 运兵无需武将来运
+        private static bool CanTransferMilitary(Military unit)
         {
-            if (this.MilitaryCount == 0) return ;
-            MilitaryList list = new MilitaryList();
-            if ((military.Scales > 5) && (military.Morale >= 80) && (military.Combativity >= 80) && (military.InjuryQuantity < military.Kind.MinScale)
-                && !military.IsFewScaleNeedRetreat && military.Kind.Movable && military.Kind.Type != MilitaryType.水军)
+            return unit.Scales > 5 && unit.Morale >= 80 && unit.Combativity >= 80 &&
+                unit.InjuryQuantity < unit.Kind.MinScale && !unit.IsFewScaleNeedRetreat &&
+                unit.Kind.Movable && unit.Kind.Type != MilitaryType.水军;
+        }
+
+        public void TransferMilitary(Military military, Architecture destination)
+        {
+            if (MilitaryCount == 0 || IsSurrounded() || destination.IsSurrounded()) return;
+            if (CanTransferMilitary(military))
             {
-                list.Add(military);
+                double distance = Session.Current.Scenario.GetDistance(ArchitectureArea, destination.ArchitectureArea);
+                if (DispatchMilitary(military, destination, distance)) return;
             }
+            // Existing orders can relocate officers separately even if the unit stays.
+            MoveTransferOfficers(military, destination);
+        }
 
-            PersonList pl = new PersonList();
-            Military military2 = military;
-            if ((military2.FollowedLeader != null) && this.Persons.HasGameObject(military2.FollowedLeader) &&
-                    military2.FollowedLeader.WaitForFeiZi == null && military2.FollowedLeader.LocationTroop == null
-                    && !this.BelongedFaction.MayorList.GameObjects.Contains(military2.FollowedLeader))
+        private bool DispatchMilitary(Military unit, Architecture destination, double distance)
+        {
+            int fund = unit.TransferFundCost(distance);
+            int food = unit.TransferFoodCost(distance);
+            if (Fund < (int)(fund * (1 - TroopTransportFundRate)) ||
+                Food < (int)(food * (1 - TroopTransportFoodRate))) return false;
 
-            {
-                    pl.Add(military2.FollowedLeader);
-            }
+            DecreaseFund(fund);
+            DecreaseFood(food);
+            unit.StartingArchitecture = this;
+            unit.TargetArchitecture = destination;
+            unit.ArrivingDays = Math.Max(1, (int)(unit.TransferDays(distance) * (1 - TroopTransportDayRate)));
+            RemoveMilitary(unit);
+            BelongedFaction.TransferingMilitaries.Add(unit);
+            BelongedFaction.TransferingMilitaryCount++;
+            MoveTransferOfficers(unit, destination);
+            return true;
+        }
 
-             if ((((military2.Leader != null) && (military2.LeaderExperience >= 10)) && (((military2.Leader.Strength >= 80) || (military2.Leader.Command >= 80)) || military2.Leader.HasLeaderValidTitle))
-                    && this.Persons.HasGameObject(military2.Leader) && military2.Leader.WaitForFeiZi == null && military2.Leader.LocationTroop == null
-                    && !this.BelongedFaction.MayorList.GameObjects.Contains(military2.Leader))
+        private void MoveTransferOfficers(Military unit, Architecture destination)
+        {
+            Person follower = unit.FollowedLeader;
+            Person leader = unit.Leader;
+            bool sendFollower = CanTransferOfficer(follower);
+            bool sendLeader = leader != null && unit.LeaderExperience >= 10 &&
+                (leader.Strength >= 80 || leader.Command >= 80 || leader.HasLeaderValidTitle) && CanTransferOfficer(leader);
+            if (sendFollower) follower.MoveToArchitecture(destination);
+            if (sendLeader && leader != follower) leader.MoveToArchitecture(destination);
+        }
 
-             {
-
-                    pl.Add(military2.Leader);
-             }
-
-             if (!this.IsSurrounded() && !destination.IsSurrounded ())
-             {
-                 if (list.Count > 0)
-                 {
-                     double distance = (double)Session.Current.Scenario.GetDistance(this.ArchitectureArea, destination.ArchitectureArea);
-                     foreach (Military m in list)
-                     {
-                         int fundCost = (int) (military.TransferFundCost(distance) * (1 - this.TroopTransportFundRate));
-                         int foodCost = (int) (military.TransferFoodCost(distance) * (1 - this.TroopTransportFoodRate));
-                         if (this.Fund >= fundCost &&
-                            this.Food >= foodCost)
-                         {
-                             this.DecreaseFund(military.TransferFundCost(distance));
-                             this.DecreaseFood(military.TransferFoodCost(distance));
-                             m.StartingArchitecture = this;
-                             m.TargetArchitecture = destination;
-                             m.ArrivingDays = Math.Max(1, (int) (m.TransferDays(distance) * (1 - this.TroopTransportDayRate)));
-                             this.RemoveMilitary(m);
-                             this.BelongedFaction.TransferingMilitaries.Add(m);
-                             this.BelongedFaction.TransferingMilitaryCount++;
-                         }
-                     }
-
-                 }
-
-                 if (pl.Count > 0)
-                 {
-                     foreach (Person p in pl)
-                     {
-                         p.MoveToArchitecture(destination);
-                     }
-                 }
-             }
-          }
+        private bool CanTransferOfficer(Person person)
+        {
+            return person != null && Persons.HasGameObject(person) && person.WaitForFeiZi == null &&
+                person.LocationTroop == null && !BelongedFaction.MayorList.GameObjects.Contains(person);
+        }
 
         private Troop BuildTroopForTransfer(Military military, Architecture destination)
         {
@@ -4255,7 +4277,7 @@ namespace GameObjects
                 return false;
             }
 
-            int remaining = policy == null ? 0 : this.ArmyScale;
+            int remaining = this.ArmyScale;
             if (policy != null && remaining - reserve < 6) return false;
             SortedBoundedSet<Troop> list = new SortedBoundedSet<Troop>(Session.Parameters.MaxAITroopCountCandidates, new SimulatingFightingForceComparer());
 
@@ -4267,7 +4289,7 @@ namespace GameObjects
             mList.SmallToBig = false;
             mList.ReSort();
 
-            //Label_0309:
+            var contacts = ContactArea.Area;
             foreach (Military military in mList)
             {
                 if (policy != null && remaining - military.Scales < reserve) continue;
@@ -4276,12 +4298,13 @@ namespace GameObjects
                 if (military.IsTransport) continue; //never deal with transports in this function
 
                 bool movable = false;
-                foreach (Point p in this.ArchitectureArea.GetContactArea(false).Area)
+                foreach (Point p in contacts)
                 {
                     if (this.ArchitectureArea.Area.Contains(p)) continue;
                     if (military.Kind.IsMovableOnPosition(p))
                     {
                         movable = true;
+                        break;
                     }
                 }
                 if (!movable) continue;
@@ -4324,7 +4347,7 @@ namespace GameObjects
                     TroopList candidates = this.AISelectPersonIntoTroop(this, military, true);
                     foreach (Troop t in candidates)
                     {
-                        if (t.FightingForce < 10000 && offensive)
+                        if (t.FightingForce < (policy != null && policy.Opening ? 6000 : 10000) && offensive)
                         {
                             t.Destroy(true, false);
                             continue;
@@ -4344,6 +4367,8 @@ namespace GameObjects
             HashSet<Military> selectedMilitaries = new HashSet<Military>();
             HashSet<Point> takenPosition = new HashSet<Point>();
             bool ranOutOfArea = false;
+            GameArea available = null;
+            List<Point> positions = null;
 
             // Orders are staged before CreateTroop changes the garrison.
             int slots = policy?.Slots(destination.ID) ?? int.MaxValue;
@@ -4351,7 +4376,7 @@ namespace GameObjects
             {
                 if (policy == null)
                 {
-                    if (this.ArmyScale < reserve) break;
+                    if (remaining < reserve) break;
                 }
                 else
                 {
@@ -4370,21 +4395,26 @@ namespace GameObjects
                 if (personAlreadyOut) continue;
                 if (selectedMilitaries.Contains(troop2.Army)) continue;
 
-                GameArea allAvailableArea = this.GetAllAvailableArea(false);
-                GameArea sourceArea = new GameArea();
-                foreach (Point point in allAvailableArea.Area)
+                // Creation is deferred until the entire batch has reserved its tiles.
+                if (available == null)
+                {
+                    available = GetAllAvailableArea(false);
+                    positions = new List<Point>(available.Count);
+                }
+                positions.Clear();
+                foreach (Point point in available.Area)
                 {
                     if (!takenPosition.Contains(point) && troop2.IsMovableOnPosition(point))
                     {
-                        sourceArea.Area.Add(point);
+                        positions.Add(point);
                     }
                 }
-                if (sourceArea.Count == 0)
+                if (positions.Count == 0)
                 {
                     ranOutOfArea = true;
                     break;
                 }
-                Point position = sourceArea[GameObject.Random(sourceArea.Count)];
+                Point position = positions[GameObject.Random(positions.Count)];
 
                 Person leader = troop2.Candidates[0] as Person;
                 leader.Selected = true;
@@ -4459,74 +4489,30 @@ namespace GameObjects
 
         public bool IsSelfFoodEnoughForOffensive(LinkNode node, Routeway routeway)
         {
-            MilitaryList cropConsumptionOrderedList = Militaries;
-            cropConsumptionOrderedList.PropertyName = "FoodCostPerDay";
-            cropConsumptionOrderedList.IsNumber = true;
-            cropConsumptionOrderedList.ReSort();
-            PersonList leaderablePersonList = new PersonList();
-            foreach (Person p in this.Persons)
+            OffensiveFoodEstimate? estimate = null;
+            return HasOffensiveFood(node, ref estimate);
+        }
+
+        private bool HasOffensiveFood(LinkNode node, ref OffensiveFoodEstimate? estimate)
+        {
+            if (node.Kind == LinkKind.None) return false;
+            if (!estimate.HasValue)
             {
-                if (p.Command >= 40)
+                int commanders = 0;
+                foreach (Person p in Persons)
+                    if (p.Command >= 40) commanders++;
+
+                // Sort a local snapshot, never the city's live military list.
+                var costs = new List<OffensiveFoodEstimate.Unit>(Militaries.Count);
+                foreach (Military m in Militaries)
                 {
-                    leaderablePersonList.Add(p);
+                    if (m.Scales >= 3 && m.Morale >= 80 && m.Combativity >= 80 && m.InjuryQuantity < m.Kind.MinScale)
+                        costs.Add(new OffensiveFoodEstimate.Unit(m.FoodCostPerDay, m.Kind.Type == MilitaryType.水军));
                 }
+                estimate = new OffensiveFoodEstimate(costs, commanders, Militaries.SmallToBig);
             }
-            double consumptionRate = Session.Current.Scenario.GetDistance(this.ArchitectureArea, node.A.ArchitectureArea) / 50.0 + 1;
-            switch (node.Kind)
-            {
-                case LinkKind.None:
-                    return false;
-
-                case LinkKind.Land:
-                    {
-                        int crop = 0;
-                        int troopCnt = 0;
-                        foreach (Military m in cropConsumptionOrderedList)
-                        {
-                            if ((((m.Scales >= 3) && (m.Morale >= 80)) && (m.Combativity >= 80)) && (m.InjuryQuantity < m.Kind.MinScale) && m.Kind.Type != MilitaryType.水军)
-                            {
-                                crop += m.FoodCostPerDay;
-                                troopCnt++;
-                                if (troopCnt >= leaderablePersonList.Count) break;
-                            }
-                        }
-                        return (this.Food >= crop * consumptionRate * 1.1);
-                    }
-
-                case LinkKind.Water:
-                    {
-                        int crop = 0;
-                        int troopCnt = 0;
-                        foreach (Military m in cropConsumptionOrderedList)
-                        {
-                            if ((((m.Scales >= 3) && (m.Morale >= 80)) && (m.Combativity >= 80)) && (m.InjuryQuantity < m.Kind.MinScale) && m.Kind.Type == MilitaryType.水军)
-                            {
-                                crop += m.FoodCostPerDay;
-                                troopCnt++;
-                                if (troopCnt >= leaderablePersonList.Count) break;
-                            }
-                        }
-                        return (this.Food >= crop * consumptionRate * 1.1);
-                    }
-
-                case LinkKind.Both:
-                    {
-                        int crop = 0;
-                        int troopCnt = 0;
-                        foreach (Military m in cropConsumptionOrderedList)
-                        {
-                            if ((((m.Scales >= 3) && (m.Morale >= 80)) && (m.Combativity >= 80)) && (m.InjuryQuantity < m.Kind.MinScale))
-                            {
-                                crop += m.FoodCostPerDay;
-                                troopCnt++;
-                                if (troopCnt >= leaderablePersonList.Count) break;
-                            }
-                        }
-
-                        return (this.Food >= crop * consumptionRate * 1.1);
-                    }
-            }
-            return false;
+            double distance = Session.Current.Scenario.GetDistance(ArchitectureArea, node.A.ArchitectureArea);
+            return estimate.Value.Enough(node.Kind, Food, distance);
         }
 
         public Routeway BuildRouteway(LinkNode node, bool hasEnd)
@@ -5860,7 +5846,7 @@ namespace GameObjects
                     {
                         // This runs outside AIArchitectures. Only count the current front.
                         policy = new OffensivePolicy();
-                        policy.Begin(scenario.OffensiveLevel);
+                        policy.Begin(scenario.OffensiveLevel, scenario.DaySince);
                         var front = BelongedFaction.GetLegion(a);
                         if (front != null && front.Kind == LegionKind.Offensive)
                         {
@@ -10878,7 +10864,7 @@ namespace GameObjects
             return result;
         }
 
-        private int getArmyScaleRequiredForAttack(LinkNode wayToTarget)
+        private int getArmyScaleRequiredForAttack(LinkNode wayToTarget, ref long? sourceForce)
         {
             Person leader = this.BelongedFaction.Leader;
 
@@ -10896,7 +10882,9 @@ namespace GameObjects
                     count++;
                 }
 
-                totalScale = (int) (totalScale * ((double)wayToTarget.A.EstimatedIdleFightingForce() / (this.EstimatedIdleFightingForce() + 1)));
+                // No troops leave the source while candidates are being compared.
+                if (!sourceForce.HasValue) sourceForce = EstimatedIdleFightingForce();
+                totalScale = (int)(totalScale * ((double)wayToTarget.A.EstimatedIdleFightingForce() / (sourceForce.Value + 1)));
             }
             else
             {
@@ -10981,9 +10969,12 @@ namespace GameObjects
         /*
         reserve = reserveBase - i.A.ArmyScale：reserveBase 是我方预留基数，减敌方兵力作为额外要求，语义需核实。
         GameObject.Random(leader.Uncruelty * leader.Uncruelty * 10) > 0：当 Uncruelty == 0 时 Random(0) 行为未定义（可能返回 0 导致 > 0 为 false，即"不残忍反而不跳过"），建议改用 GameObject.Chance 并明确概率。
-        IsSelfFoodEnoughForOffensive(i, rw) 用 i 而非 candidate：bypass 场景下评估的是到 i 的路线（更远更保守），可能是故意保守，不改。
+        HasOffensiveFood 用 i 而非 candidate：bypass 场景下评估的是到 i 的路线（更远更保守），可能是故意保守，不改。
         二次校验 armyScaleHere < armyScaleRequiredForAttack 未减 reserve：与前面 + reserve 的筛选是"先严后宽"，逻辑自洽（ignoreReserve 时前面跳过筛选，后面用基础底线拦截），不改。
          */
+        [DataMember(EmitDefaultValue = false)]
+        internal int PursuitUntil;
+
         private int regroupTurns;
         private int regroupFaction;
 
@@ -10991,7 +10982,8 @@ namespace GameObjects
         {
             DateTime beforeStart = DateTime.UtcNow;
             int level = policy?.Level ?? 0;
-            if (level == 0 || regroupFaction != BelongedFaction.ID) regroupTurns = 0;
+            bool hell = level == OffensivePolicy.Hell;
+            if (level == 0 || hell || regroupFaction != BelongedFaction.ID) regroupTurns = 0;
             // Do not repeat expensive failed formation simulations on every AI pass.
             if (regroupTurns > 0)
             {
@@ -10999,8 +10991,24 @@ namespace GameObjects
                 return;
             }
             int army = level > 0 ? ArmyScale : 0;
-            if (level > 0 && (army < 12 || Food <= 0 || (RecentlyAttacked > 0 && HasHostileTroopsInView())))
+            if (level > 0 && (army < (hell ? 9 : 12) || Food <= 0 || (RecentlyAttacked > 0 && HasHostileTroopsInView())))
                 return;
+
+            if (hell && PlanArchitecture == null)
+            {
+                // No costly target search when every unit still needs training or recovery.
+                bool ready = false;
+                foreach (Military unit in Militaries)
+                {
+                    if (unit.Scales > 5 && unit.Morale >= 80 && unit.Combativity >= 80 &&
+                        unit.InjuryQuantity < unit.Kind.MinScale && unit.Kind.Movable && !unit.IsTransport)
+                    {
+                        ready = true;
+                        break;
+                    }
+                }
+                if (!ready) return;
+            }
 
             Person leader = this.BelongedFaction.Leader;
             int reserveBase = this.getArmyReserveForOffensive();
@@ -11028,10 +11036,15 @@ namespace GameObjects
                 this.RemoveRoutewayToArchitecture(this.PlanArchitecture);
                 this.PlanArchitecture = null;
             }
-            else if ((this.PlanArchitecture != null) || ((this.IsGood() || GameObject.Chance((int)(GameObject.Square((int)leader.Ambition) * Session.Parameters.AIAttackChanceIfUnfull) + level * 20)) &&
+            else if ((this.PlanArchitecture != null) ||
+              (hell && (policy.Opening || (PursuitUntil > Session.Current.Scenario.DaySince && IsFoodEnough))) ||
+              ((this.IsGood() || GameObject.Chance((int)(GameObject.Square((int)leader.Ambition) * Session.Parameters.AIAttackChanceIfUnfull) + level * 20)) &&
               (this.Domination >= this.DominationCeiling * (0.7 - level * 0.1) || this.Population <= this.Kind.PopulationBoundary / 2)))
             {
                 Architecture target = this.PlanArchitecture;
+                long? sourceForce = null;
+                OffensiveFoodEstimate? foodEstimate = null;
+                int? selectedRequirement = null;
                 LinkNode wayToTarget = null;
 
                 // 【修正：ignoreReserve 局部化】方法块级局部变量，跨调用天然归零
@@ -11136,7 +11149,7 @@ namespace GameObjects
 
                         int reserve = Math.Max(0, reserveBase - i.A.ArmyScale);
                         if (policy != null && policy.Slots(i.A.ID) == 0) continue;
-                        int armyScaleRequiredForAttack = this.getArmyScaleRequiredForAttack(i);
+                        int armyScaleRequiredForAttack = this.getArmyScaleRequiredForAttack(i, ref sourceForce);
                         if (policy != null)
                         {
                             reserve = policy.Reserve(reserve, army);
@@ -11202,7 +11215,7 @@ namespace GameObjects
                                 }
                             }
                         }
-                        if (!IsSelfFoodEnoughForOffensive(i, rw) && !this.IsFoodTwiceAbundant)
+                        if (!HasOffensiveFood(i, ref foodEstimate) && !this.IsFoodTwiceAbundant)
                         {
                             continue;
                         }
@@ -11210,7 +11223,8 @@ namespace GameObjects
                         if (candidate == null) continue;
 
                         // 【修正5】统一使用 candidate.A，避免判断与计算针对不同建筑
-                        int weight = 1000 + (candidate.Kind == LinkKind.Land ? this.LandArmyScale : this.WaterArmyScale) - candidate.A.ArmyScale;
+                        int defenders = candidate.A.ArmyScale;
+                        int weight = 1000 + (candidate.Kind == LinkKind.Land ? this.LandArmyScale : this.WaterArmyScale) - defenders;
                         weight += weight / 10 * (candidate.A.connectedToFactionArchitectureCount(this.BelongedFaction) - candidate.A.connectedNotToFactionArchitectureCount(this.BelongedFaction));
                         if (candidate.A.IsImportant)
                         {
@@ -11230,12 +11244,17 @@ namespace GameObjects
                         if (policy != null)
                         {
                             if (policy.Slots(candidate.A.ID) == 0) continue;
-                            weight += policy.Priority(candidate.A.ID);
+                            weight += hell
+                                ? policy.HellPriority(candidate.A.ID, Session.Current.Scenario.IsPlayer(candidate.A.BelongedFaction),
+                                    candidate.A.BelongedFaction == null, defenders)
+                                : policy.Priority(candidate.A.ID);
                         }
                         if (weight > maxWeight)
                         {
                             maxWeight = weight;
                             maxNode = candidate;
+                            // A bypass can change the target after routing.
+                            selectedRequirement = candidate == i ? (int?)armyScaleRequiredForAttack : null;
                             // 【修正：ignoreReserve 局部化】只记录最终选中节点的判定
                             ignoreReserve = ignoreReserveForThisNode;
                         }
@@ -11258,7 +11277,7 @@ namespace GameObjects
                 if (wayToTarget != null)
                 {
                     int reserve = Math.Max(0, reserveBase - wayToTarget.A.ArmyScale);
-                    int armyScaleRequiredForAttack = this.getArmyScaleRequiredForAttack(wayToTarget);
+                    int armyScaleRequiredForAttack = selectedRequirement ?? this.getArmyScaleRequiredForAttack(wayToTarget, ref sourceForce);
                     if (policy != null)
                     {
                         if (policy.Slots(wayToTarget.A.ID) == 0 || IsFriendly(wayToTarget.A.BelongedFaction))
@@ -11266,7 +11285,8 @@ namespace GameObjects
                             PlanArchitecture = null;
                             return;
                         }
-                        armyScaleRequiredForAttack = policy.Required(wayToTarget.A.ID, armyScaleRequiredForAttack);
+                        if (!selectedRequirement.HasValue)
+                            armyScaleRequiredForAttack = policy.Required(wayToTarget.A.ID, armyScaleRequiredForAttack);
                         reserve = policy.Reserve(reserve, army);
                     }
                     int armyScaleHere = (wayToTarget.Kind == LinkKind.Land ? this.LandArmyScale : (this.WaterArmyScale + this.LandArmyScale / 2));
@@ -11300,7 +11320,7 @@ namespace GameObjects
                             else
                             {
                                 double foodRateBySeason = Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.GetSeason(routeway.Length));
-                                if (!(((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.IsSelfFoodEnoughForOffensive(wayToTarget, routeway)))
+                                if (!(((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.HasOffensiveFood(wayToTarget, ref foodEstimate)))
                                 {
                                     routeway.Building = false;
                                     this.PlanArchitecture = wayToTarget.A;
@@ -11337,6 +11357,11 @@ namespace GameObjects
                                         int actualReserve = ignoreReserve ? 0 : reserve;
                                         if (policy != null && ignoreReserve) actualReserve = policy.Reserve(0, army);
                                         bool hasCreatedTroop = this.BuildOffensiveTroop(wayToTarget.A, wayToTarget.Kind, true, actualReserve, policy);
+                                        if (hell && hasCreatedTroop)
+                                        {
+                                            // Re-score fresh fronts after a successful wave.
+                                            this.PlanArchitecture = null;
+                                        }
                                         if (policy != null && !hasCreatedTroop)
                                         {
                                             regroupTurns = 4 - level;
@@ -11357,7 +11382,7 @@ namespace GameObjects
                         if ((routeway != null && routeway.LastPoint != null) && ((routeway.LastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) <= this.Fund))
                         {
                             double foodRateBySeason = Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.GetSeason(routeway.Length));
-                            if (((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.IsSelfFoodEnoughForOffensive(wayToTarget, routeway))
+                            if (((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.HasOffensiveFood(wayToTarget, ref foodEstimate))
                             {
                                 this.PlanArchitecture = wayToTarget.A;
                                 Person firstHalfPerson = this.GetFirstHalfPerson("InformationAbility");

@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../WorldOfTheThreeKingdoms/GameObjects/OffensivePolicy.cs" Link="OffensivePolicy.cs" />
+    <Compile Include="../../WorldOfTheThreeKingdoms/GameObjects/LinkKind.cs" Link="LinkKind.cs" />
   </ItemGroup>
 </Project>
